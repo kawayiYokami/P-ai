@@ -570,27 +570,17 @@ function handleSelect(id: string) {
   transform: none !important;
 }
 
-.pai-config-picker-panel[data-state="open"] {
-  animation: pai-config-picker-fade 0.2s ease;
-}
+/* 桌面浮层弹出动画由全局 pai-pop-in 统一驱动（见 src/style.css） */
 .pai-config-picker-sheet[data-state="open"] {
-  animation: pai-config-picker-up 0.22s ease-out;
+  animation: pai-config-picker-up var(--pai-duration-base) var(--pai-ease-out);
 }
 .pai-config-picker-mask-enter-active,
 .pai-config-picker-mask-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity var(--pai-duration-base) var(--pai-ease-out);
 }
 .pai-config-picker-mask-enter-from,
 .pai-config-picker-mask-leave-to {
   opacity: 0;
-}
-@keyframes pai-config-picker-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 @keyframes pai-config-picker-up {
   from {
@@ -601,7 +591,6 @@ function handleSelect(id: string) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pai-config-picker-panel[data-state="open"],
   .pai-config-picker-sheet[data-state="open"] {
     animation: none;
   }

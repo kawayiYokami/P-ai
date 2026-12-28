@@ -450,16 +450,178 @@
     </ChatConversationFloatingScroll>
     <div class="h-nav-account shrink-0 px-2 py-2">
       <div class="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          class="btn btn-ghost btn-md gap-2 px-2.5 font-normal text-base-content/80 hover:text-base-content"
-          :title="t('common.settings')"
-          data-onboarding-anchor="settings-entry"
-          @click="emit('openSettings')"
+        <PaiDropdown
+          v-model="settingsMenuOpen"
+          teleport
+          placement="top"
+          :match-trigger-width="false"
+          root-class="min-w-0"
+          panel-class="relative w-[224px] overflow-visible! rounded-none! border-0! bg-transparent! p-0! shadow-none!"
         >
-          <AppIcon name="settings" class="h-4 w-4" />
-          <span>{{ t("common.settings") }}</span>
-        </button>
+          <template #trigger="{ toggle }">
+            <button
+              type="button"
+              class="btn btn-ghost btn-md gap-2 px-2.5 font-normal text-base-content/80 hover:text-base-content"
+              :class="settingsMenuOpen ? 'bg-base-200 text-base-content' : ''"
+              :title="t('common.settings')"
+              data-onboarding-anchor="settings-entry"
+              :aria-expanded="settingsMenuOpen"
+              @click="toggle"
+            >
+              <AppIcon name="settings" class="h-4 w-4" />
+              <span>{{ t("common.settings") }}</span>
+            </button>
+          </template>
+          <template #default="{ close }">
+            <!-- 一级菜单：独立一张小卡，顶部是本人身份，下面才是入口 -->
+            <div class="w-[224px] shrink-0 rounded-box border border-base-300 bg-base-100 p-1 text-[13px] shadow-xl">
+              <div class="flex items-center gap-2.5 px-1.5 py-1.5">
+                <img
+                  v-if="props.userAvatarUrl"
+                  :src="props.userAvatarUrl"
+                  :alt="settingsMenuUserLabel"
+                  class="h-7 w-7 shrink-0 rounded-full object-cover"
+                />
+                <div
+                  v-else
+                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-base-300 text-xs text-base-content/70"
+                >
+                  {{ settingsMenuUserInitial }}
+                </div>
+                <span class="min-w-0 flex-1 truncate font-medium text-base-content">{{ settingsMenuUserLabel }}</span>
+              </div>
+              <div class="my-1 h-px bg-base-300"></div>
+              <button
+                type="button"
+                class="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-base-content transition-colors hover:bg-base-200"
+                data-settings-menu-open
+                @click="handleSettingsMenuOpenSettings(close)"
+              >
+                <AppIcon name="settings" class="h-4 w-4 shrink-0 text-base-content/60" />
+                <span class="truncate">{{ t("chat.settingsMenu.open") }}</span>
+              </button>
+              <button
+                type="button"
+                class="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left transition-colors hover:bg-base-200"
+                :class="settingsMenuAppearanceOpen ? 'bg-base-200 text-base-content' : 'text-base-content/70'"
+                data-settings-menu-appearance
+                :aria-expanded="settingsMenuAppearanceOpen"
+                @click="settingsMenuAppearanceOpen = !settingsMenuAppearanceOpen"
+              >
+                <AppIcon name="palette" class="h-4 w-4 shrink-0" />
+                <span class="flex-1 truncate">{{ t("chat.settingsMenu.appearance") }}</span>
+                <AppIcon name="chevron-right" class="h-3.5 w-3.5 shrink-0 text-base-content/40" />
+              </button>
+              <button
+                type="button"
+                class="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content"
+                data-settings-menu-usage
+                @click="handleSettingsMenuOpenUsage(close)"
+              >
+                <AppIcon name="gantt-chart" class="h-4 w-4 shrink-0 text-base-content/60" />
+                <span class="shrink-0">{{ t("config.tabs.welcome") }}</span>
+                <span class="min-w-0 flex-1 truncate text-right text-[11px] tabular-nums text-base-content/45">{{ settingsMenuTodayUsageLabel }}</span>
+              </button>
+              <button
+                type="button"
+                class="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content"
+                data-settings-menu-check-update
+                @click="handleSettingsMenuOpenAbout(close)"
+              >
+                <AppIcon name="refresh-cw" class="h-4 w-4 shrink-0 text-base-content/60" />
+                <span class="shrink-0">{{ t("about.checkUpdate") }}</span>
+                <span class="min-w-0 flex-1 truncate text-right text-[11px] tabular-nums text-base-content/45">{{ settingsMenuVersionLabel }}</span>
+              </button>
+            </div>
+
+            <!-- 二级菜单：绝对定位浮在一级菜单右侧，避免撑宽 PopoverContent 导致一级菜单/头像跳动 -->
+            <Transition name="settings-appearance-pop">
+            <div
+              v-if="settingsMenuAppearanceOpen"
+              class="settings-menu-appearance-panel absolute bottom-0 left-[calc(100%+0.5rem)] flex w-[300px] min-w-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-[13px] shadow-xl"
+              data-settings-menu-appearance-panel
+            >
+              <OverlayScrollArea
+                scroller-class="max-h-[min(26rem,calc(var(--reka-popover-content-available-height,_32rem)_-_5rem))] p-1"
+              >
+                <div class="px-2 pb-0.5 pt-1.5 text-[11px] text-base-content/50">{{ t("appearance.chatBubble") }}</div>
+                <label class="flex h-8 cursor-pointer items-center justify-between gap-3 rounded-lg px-2 hover:bg-base-200">
+                  <span>{{ t("appearance.chatBubbleBackground") }}</span>
+                  <input
+                    :checked="assistantBubbleBackgroundEnabled"
+                    type="checkbox"
+                    class="toggle toggle-sm"
+                    @change="setAssistantBubbleBackgroundEnabled(($event.target as HTMLInputElement).checked)"
+                  />
+                </label>
+                <label class="flex h-8 cursor-pointer items-center justify-between gap-3 rounded-lg px-2 hover:bg-base-200">
+                  <span>{{ t("appearance.chatBubbleFullTime") }}</span>
+                  <input
+                    :checked="chatTimeDisplayMode === 'absolute'"
+                    type="checkbox"
+                    class="toggle toggle-sm"
+                    @change="setChatTimeDisplayMode(($event.target as HTMLInputElement).checked ? 'absolute' : 'relative')"
+                  />
+                </label>
+                <div class="flex flex-col items-stretch gap-1 rounded-lg px-2 py-1">
+                  <span class="text-[11px] text-base-content/50">{{ t("appearance.webviewZoom") }}</span>
+                  <PaiSegmentedControl
+                    :model-value="webviewZoomPercent"
+                    :options="webviewZoomOptions"
+                    size="xs"
+                    :full-width="true"
+                    class="w-full"
+                    @change="setWebviewZoomPercent"
+                  />
+                </div>
+                <div class="flex flex-col items-stretch gap-1 rounded-lg px-2 py-1">
+                  <span class="text-[11px] text-base-content/50">{{ t("appearance.chatBubbleMarkdownLayout") }}</span>
+                  <PaiSegmentedControl
+                    :model-value="markdownLayout"
+                    :options="markdownLayoutOptions"
+                    size="xs"
+                    :full-width="true"
+                    class="w-full"
+                    @change="setChatMarkdownLayout"
+                  />
+                </div>
+                <div class="px-2 pb-0.5 pt-1.5 text-[11px] text-base-content/50">{{ t("appearance.inputPanel") }}</div>
+                <label class="flex h-8 cursor-pointer items-center justify-between gap-3 rounded-lg px-2 hover:bg-base-200">
+                  <span>{{ t("appearance.inputPanelIdeBridgeFileTags") }}</span>
+                  <input
+                    :checked="ideBridgeFileTagsEnabled"
+                    type="checkbox"
+                    class="toggle toggle-sm"
+                    @change="setIdeBridgeFileTagsEnabled(($event.target as HTMLInputElement).checked)"
+                  />
+                </label>
+                <div class="px-2 pb-0.5 pt-1.5 text-[11px] text-base-content/50">{{ t("appearance.fileReader") }}</div>
+                <label class="flex h-8 cursor-pointer items-center justify-between gap-3 rounded-lg px-2 hover:bg-base-200">
+                  <span>{{ t("appearance.fileReaderLineWrap") }}</span>
+                  <input
+                    :checked="fileReaderLineWrapEnabled"
+                    type="checkbox"
+                    class="toggle toggle-sm"
+                    @change="setFileReaderLineWrapEnabled(($event.target as HTMLInputElement).checked)"
+                  />
+                </label>
+              </OverlayScrollArea>
+              <div class="border-t border-base-300 p-1">
+                <button
+                  type="button"
+                  class="flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content"
+                  data-settings-menu-open-appearance
+                  @click="handleSettingsMenuOpenAppearance(close)"
+                >
+                  <AppIcon name="settings" class="h-3.5 w-3.5 shrink-0 text-base-content/50" />
+                  <span class="truncate">{{ t("chat.settingsMenu.openAppearanceSettings") }}</span>
+                  <AppIcon name="chevron-right" class="ml-auto h-3.5 w-3.5 shrink-0 text-base-content/40" />
+                </button>
+              </div>
+            </div>
+            </Transition>
+          </template>
+        </PaiDropdown>
         <div class="flex items-center gap-1">
           <button
             type="button"
@@ -704,6 +866,17 @@ import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import ChatConversationFloatingScroll from "./ChatConversationFloatingScroll.vue";
 import PaiTimerSidebarPanel from "./PaiTimerSidebarPanel.vue";
 import PaiDropdown from "../../shared/components/PaiDropdown.vue";
+import PaiSegmentedControl from "../../shared/components/PaiSegmentedControl.vue";
+import { useChatComposerAppearance } from "../../shell/composables/use-chat-composer-appearance";
+import { useChatMessageAppearance, type ChatMarkdownLayout } from "../../shell/composables/use-chat-message-appearance";
+import {
+  WEBVIEW_ZOOM_PERCENT_OPTIONS,
+  useWebviewZoom,
+  type WebviewZoomPercent,
+} from "../../shell/composables/use-webview-zoom";
+import { useFileReaderAppearance } from "../../shell/composables/use-file-reader-appearance";
+import { openConfigTab } from "../../config/utils/config-navigation";
+import { formatTokens } from "../../shared/utils/format-tokens";
 
 type DisplayConversationSection = ConversationSection & {
   visibleItems: ChatConversationOverviewItem[];
@@ -788,6 +961,94 @@ function cycleThemeMode() {
   const next = THEME_MODE_CYCLE[(index + 1) % THEME_MODE_CYCLE.length];
   setThemeMode(next);
 }
+
+/* ==================== 设置按钮二级菜单 ==================== */
+const settingsMenuOpen = ref(false);
+/** 外观二级面板只在点了「外观」之后展开；每次重开菜单都回到收起态 */
+const settingsMenuAppearanceOpen = ref(false);
+
+watch(settingsMenuOpen, (open) => {
+  if (open) void loadSettingsMenuMeta();
+  else settingsMenuAppearanceOpen.value = false;
+});
+
+/** 头部身份：与聊天里用户气泡同一份昵称与头像，没有头像时用昵称首字兜底 */
+const settingsMenuUserLabel = computed(() => String(props.userAlias || "").trim() || t("archives.roleUser"));
+const settingsMenuUserInitial = computed(() => settingsMenuUserLabel.value.slice(0, 1).toUpperCase());
+
+const settingsMenuVersion = ref("");
+const settingsMenuTodayTokens = ref<number | null>(null);
+const settingsMenuVersionLabel = computed(() => (settingsMenuVersion.value ? `v${settingsMenuVersion.value}` : ""));
+const settingsMenuTodayUsageLabel = computed(() =>
+  settingsMenuTodayTokens.value === null
+    ? ""
+    : t("chat.settingsMenu.todayUsage", { tokens: formatTokens(settingsMenuTodayTokens.value) }),
+);
+
+let settingsMenuMetaLoading = false;
+type SettingsMenuTrailView = { totals?: { totalTokens?: number } };
+
+/** 版本号与今日用量都是菜单里的附属信息：取不到就留空，不让菜单出现假数字。 */
+async function loadSettingsMenuMeta() {
+  if (settingsMenuMetaLoading) return;
+  settingsMenuMetaLoading = true;
+  try {
+    const [version, trail] = await Promise.all([
+      settingsMenuVersion.value
+        ? Promise.resolve(settingsMenuVersion.value)
+        : invokeTauri<string>("get_app_version"),
+      invokeTauri<SettingsMenuTrailView>("get_usage_trail", { input: { view: "today" } }),
+    ]);
+    settingsMenuVersion.value = String(version || "").trim();
+    const tokens = Number(trail?.totals?.totalTokens || 0);
+    settingsMenuTodayTokens.value = Number.isFinite(tokens) ? tokens : null;
+  } catch {
+    // 降级：两项附属信息留空，菜单本身照常可用
+  } finally {
+    settingsMenuMetaLoading = false;
+  }
+}
+
+function handleSettingsMenuOpenSettings(close: () => void) {
+  close();
+  emit("openSettings");
+}
+
+function handleSettingsMenuOpenAppearance(close: () => void) {
+  close();
+  void openConfigTab("appearance");
+}
+
+function handleSettingsMenuOpenUsage(close: () => void) {
+  close();
+  void openConfigTab("welcome");
+}
+
+function handleSettingsMenuOpenAbout(close: () => void) {
+  close();
+  void openConfigTab("about");
+}
+
+const { ideBridgeFileTagsEnabled, setIdeBridgeFileTagsEnabled } = useChatComposerAppearance();
+const {
+  assistantBubbleBackgroundEnabled,
+  chatTimeDisplayMode,
+  markdownLayout,
+  setAssistantBubbleBackgroundEnabled,
+  setChatTimeDisplayMode,
+  setChatMarkdownLayout,
+} = useChatMessageAppearance();
+/** 「界面缩放」就是全局字体大小设置的第二个入口，改这里等于改设置页那一项。 */
+const { webviewZoomPercent, setWebviewZoomPercent } = useWebviewZoom();
+const webviewZoomOptions = computed<Array<{ value: WebviewZoomPercent; label: string }>>(() =>
+  WEBVIEW_ZOOM_PERCENT_OPTIONS.map((percent) => ({ value: percent, label: `${percent}%` })),
+);
+const markdownLayoutOptions = computed<Array<{ value: ChatMarkdownLayout; label: string }>>(() => [
+  { value: "compact", label: t("appearance.markdownLayoutCompact") },
+  { value: "comfortable", label: t("appearance.markdownLayoutComfortable") },
+  { value: "relaxed", label: t("appearance.markdownLayoutRelaxed") },
+]);
+const { fileReaderLineWrapEnabled, setFileReaderLineWrapEnabled } = useFileReaderAppearance();
 
 const conversationGrouping = ref<ConversationSectionGrouping>(readConversationGroupingPreference());
 /** 综合分组走双行富卡片，项目与智能体走单行 */
@@ -1804,6 +2065,31 @@ function formatConversationTime(value?: string): string {
 </script>
 
 <style scoped>
+.settings-appearance-pop-enter-active {
+  transform-origin: left bottom;
+  transition:
+    opacity var(--pai-duration-fast) var(--pai-ease-out),
+    transform var(--pai-duration-fast) var(--pai-ease-out);
+}
+.settings-appearance-pop-leave-active {
+  transform-origin: left bottom;
+  transition:
+    opacity var(--pai-duration-instant) var(--pai-ease-in),
+    transform var(--pai-duration-instant) var(--pai-ease-in);
+}
+.settings-appearance-pop-enter-from,
+.settings-appearance-pop-leave-to {
+  opacity: 0;
+  transform: translate3d(calc(var(--pai-pop-offset) * -1), 0, 0) scale(var(--pai-pop-scale));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-appearance-pop-enter-active,
+  .settings-appearance-pop-leave-active {
+    transition: none;
+  }
+}
+
 .sidebar-tabs > .tab {
   --tab-p: 0.625rem;
 }
@@ -1943,5 +2229,11 @@ function formatConversationTime(value?: string): string {
   .super-section-shell {
     transition: none;
   }
+}
+
+/* 外观二级面板只有 320px，六个缩放档位要在一行里放下：收紧分段项左右内边距 */
+.settings-menu-appearance-panel :deep([data-pai-segment-item]) {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
 }
 </style>

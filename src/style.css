@@ -801,18 +801,90 @@ body {
 }
 
 /*
+ * 全项目统一动效规范（单源权威）：
+ *   新增交互动画一律引用以下 tokens 与原语，禁止在组件内重复发明 fade/pop keyframes。
+ *
+ *   --pai-duration-instant (100ms)：按下反馈 / 极小状态切换
+ *   --pai-duration-fast    (150ms)：下拉、Popover、Select、Tooltip、二级子菜单
+ *   --pai-duration-base    (200ms)：抽屉、折叠展开、Tab 切换、面板入场
+ *   --pai-duration-slow    (280ms)：模态框、大视图过渡
+ */
+:root {
+  --pai-duration-instant: 100ms;
+  --pai-duration-fast: 150ms;
+  --pai-duration-base: 200ms;
+  --pai-duration-slow: 280ms;
+
+  --pai-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --pai-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --pai-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --pai-pop-offset: 4px;
+  --pai-pop-scale: 0.96;
+}
+
+/*
+ * 统一浮层弹出动画：自动覆盖所有基于 reka-ui 的 Popover / Select / DropdownMenu /
+ * ContextMenu 及二级子菜单（排除手机底部上拉抽屉 sheet）。
+ * 方向由 data-side 驱动，缩放锚点跟随触发器边缘。
+ */
+[data-reka-popper-content-wrapper] > [data-state="open"]:not(.pai-dropdown-sheet):not(.pai-config-picker-sheet) {
+  --pai-pop-x: 0px;
+  --pai-pop-y: calc(var(--pai-pop-offset) * -1);
+  transform-origin: var(
+    --reka-popover-content-transform-origin,
+    var(--reka-select-content-transform-origin,
+      var(--reka-dropdown-menu-content-transform-origin,
+        var(--reka-context-menu-content-transform-origin, center top)))
+  );
+  animation: pai-pop-in var(--pai-duration-fast) var(--pai-ease-out) both;
+}
+
+[data-reka-popper-content-wrapper] > [data-state="open"][data-side="top"]:not(.pai-dropdown-sheet):not(.pai-config-picker-sheet) {
+  --pai-pop-x: 0px;
+  --pai-pop-y: var(--pai-pop-offset);
+}
+
+[data-reka-popper-content-wrapper] > [data-state="open"][data-side="left"]:not(.pai-dropdown-sheet):not(.pai-config-picker-sheet) {
+  --pai-pop-x: var(--pai-pop-offset);
+  --pai-pop-y: 0px;
+}
+
+[data-reka-popper-content-wrapper] > [data-state="open"][data-side="right"]:not(.pai-dropdown-sheet):not(.pai-config-picker-sheet) {
+  --pai-pop-x: calc(var(--pai-pop-offset) * -1);
+  --pai-pop-y: 0px;
+}
+
+@keyframes pai-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--pai-pop-x, 0px), var(--pai-pop-y, 0px), 0) scale(var(--pai-pop-scale));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reka-popper-content-wrapper] > [data-state="open"]:not(.pai-dropdown-sheet):not(.pai-config-picker-sheet) {
+    animation: none;
+  }
+}
+
+/*
  * 右面板切页的进入动画：只挂在内容区，不挂在整块面板上。
  * 挂在根元素上会把标签条一起缩放淡入，看起来像「标签页跟着跑」；
  * 标签条应该像标题栏一样常驻不动，只有下面的内容进来。
  */
 .pai-panel-enter {
-  animation: pai-panel-enter 220ms cubic-bezier(0.2, 0, 0, 1);
+  animation: pai-panel-enter var(--pai-duration-base) var(--pai-ease-out);
 }
 
 @keyframes pai-panel-enter {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(var(--pai-pop-scale));
   }
   to {
     opacity: 1;

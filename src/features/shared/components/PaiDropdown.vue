@@ -259,32 +259,21 @@ defineExpose({
 </script>
 
 <style scoped>
-/* 底部抽屉：打开上滑、遮罩淡入淡出。桌面浮层由 Reka Presence 挂载，淡入用 data-state 动画。 */
-.pai-dropdown-panel[data-state="open"] {
-  animation: pai-dropdown-fade 0.18s ease;
-}
+/* 底部抽屉：打开上滑、遮罩淡入淡出。桌面浮层由全局 pai-pop-in 统一驱动（见 src/style.css）。 */
 .pai-dropdown-sheet[data-state="open"] {
-  animation: pai-drawer-up 0.22s ease-out;
+  animation: pai-drawer-up var(--pai-duration-base) var(--pai-ease-out);
 }
 .pai-drawer-enter-active,
 .pai-drawer-leave-active,
 .pai-drawer-mask-enter-active,
 .pai-drawer-mask-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity var(--pai-duration-base) var(--pai-ease-out);
 }
 .pai-drawer-enter-from,
 .pai-drawer-leave-to,
 .pai-drawer-mask-enter-from,
 .pai-drawer-mask-leave-to {
   opacity: 0;
-}
-@keyframes pai-dropdown-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 @keyframes pai-drawer-up {
   from {
@@ -295,7 +284,6 @@ defineExpose({
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pai-dropdown-panel[data-state="open"],
   .pai-dropdown-sheet[data-state="open"],
   .pai-drawer-enter-active,
   .pai-drawer-leave-active,
