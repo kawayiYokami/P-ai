@@ -16001,6 +16001,7 @@
                 conversation_id: None,
                 provider: None,
                 model: None,
+                reasoning_effort: None,
             },
         )
         .expect_err("team model bare name must be ambiguous");
@@ -20803,6 +20804,7 @@
                 conversation_id: None,
                 provider: None,
                 model: None,
+                reasoning_effort: None,
             },
         )
         .expect("share leader model");
@@ -20844,6 +20846,7 @@
                 conversation_id: None,
                 provider: None,
                 model: None,
+                reasoning_effort: None,
             },
         )
         .expect("share by short id");
@@ -20870,6 +20873,7 @@
                 conversation_id: None,
                 provider: None,
                 model: None,
+                reasoning_effort: None,
             },
         )
         .expect("share leader model while busy");
@@ -21037,10 +21041,14 @@
                 conversation_id: None,
                 provider: None,
                 model: None,
+                reasoning_effort: None,
             },
         )
         .expect_err("embedding 模型必须被拒绝");
-        assert!(err.contains("不是聊天文本模型"), "{err}");
+        assert!(
+            err.contains("embedding") && err.contains("没有能聊天的端点"),
+            "embedding 模型不能推，报错要说清原因：{err}"
+        );
 
         let err = builtin_team_model_share(
             &state,
@@ -21052,6 +21060,7 @@
                 conversation_id: None,
                 provider: None,
                 model: None,
+                reasoning_effort: None,
             },
         )
         .expect_err("不存在的短 ID 必须被拒绝");
@@ -21067,6 +21076,7 @@
                 conversation_id: None,
                 provider: None,
                 model: None,
+                reasoning_effort: None,
             },
         )
         .expect_err("没有 key 的模型必须被拒绝");
@@ -21085,6 +21095,7 @@
                 conversation_id: None,
                 provider: None,
                 model: None,
+                reasoning_effort: None,
             },
         )
         .expect_err("非本队成员必须被拒绝");
@@ -21118,10 +21129,214 @@
                     conversation_id: None,
                     provider: None,
                     model: None,
+                    reasoning_effort: None,
                 },
             ))
             .expect_err("未知 action 必须被拒绝");
         assert!(err.contains("action 只能是 list 或 share"), "{err}");
+    }
+
+    /// 推模型档位测试夹具：OpenAI 协议，展开出六档端点（none..max）。
+    fn team_effort_test_config(
+        provider_id: &str,
+        provider_name: &str,
+        model_name: &str,
+        model_short_id: u64,
+    ) -> AppConfig {
+        let mut config = AppConfig::default();
+        config.api_providers = vec![ApiProviderConfig {
+            id: provider_id.to_string(),
+            short_id: Some(13),
+            name: provider_name.to_string(),
+            request_format: RequestFormat::OpenAI,
+            api_keys: vec!["k".to_string()],
+            models: vec![ApiModelConfig {
+                model: model_name.to_string(),
+                short_id: Some(model_short_id),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+        expand_api_configs_from_providers(&mut config);
+        config.expert_api_config_id = config
+            .api_configs
+            .first()
+            .map(|api| api.id.clone())
+            .unwrap_or_default();
+        config
+    }
+
+    /// list 必须让模型看到思考等级：每条都带 reasoningEfforts 与默认档 medium。
+    #[test]
+    fn team_model_list_should_expose_reasoning_efforts() {
+        let state = team_test_state();
+        let mut config = team_effort_test_config(
+            "provider-effort-list",
+            "思考供应商",
+            "effort-listed-model",
+            72,
+        );
+        config.api_providers[0].models.push(ApiModelConfig {
+            model: "effort-other-model".to_string(),
+            short_id: Some(73),
+            ..Default::default()
+        });
+        expand_api_configs_from_providers(&mut config);
+        state_write_config_cached(&state, &config).expect("write config");
+        let loaded = state_read_config_cached(&state).expect("read config");
+        let listed_endpoint = loaded
+            .api_configs
+            .iter()
+            .find(|api| api.id == "provider-effort-list::effort-listed-model::medium")
+            .expect("medium endpoint")
+            .id
+            .clone();
+        let resolved = resolve_api_config(&loaded, Some(&listed_endpoint)).expect("resolve");
+        let provider_key = usage_provider_key_from_api_config(&resolved);
+        model_health_record_success(&provider_key, "effort-listed-model");
+
+        let listed = builtin_team_model_list(&state).expect("list");
+        let check = |item: &Value, expected_model: &str| {
+            assert_eq!(item["modelName"].as_str(), Some(expected_model));
+            let efforts = item["reasoningEfforts"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{expected_model} 必须带 reasoningEfforts：{item}"))
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                efforts,
+                vec!["none", "low", "medium", "high", "xhigh", "max"],
+                "{expected_model} 的可用档位必须与展开端点一致"
+            );
+            assert_eq!(item["defaultReasoningEffort"].as_str(), Some("medium"));
+        };
+        let ranked = listed["models"]
+            .as_array()
+            .expect("models")
+            .iter()
+            .find(|item| item["modelName"] == "effort-listed-model")
+            .expect("有请求记录的模型必须出现在 models");
+        check(ranked, "effort-listed-model");
+        let other = listed["others"]
+            .as_array()
+            .expect("others")
+            .iter()
+            .find(|item| item["modelName"] == "effort-other-model")
+            .expect("无记录的已配置模型必须出现在 others");
+        check(other, "effort-other-model");
+    }
+
+    /// share 必须能指定思考等级：指定落到对应端点，不指定落 medium，非法档位报错不静默降档。
+    #[test]
+    fn team_model_share_should_honor_reasoning_effort() {
+        let state = team_test_state();
+        let config = team_effort_test_config(
+            "provider-effort-share",
+            "思考供应商",
+            "effort-share-model",
+            81,
+        );
+        state_write_config_cached(&state, &config).expect("write config");
+        let leader_endpoint = "provider-effort-share::effort-share-model::xhigh".to_string();
+        let leader = persist_session_with_model(
+            &state,
+            "conversation-effort-leader",
+            CONVERSATION_KIND_CHAT,
+            &leader_endpoint,
+        );
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"]
+            .as_str()
+            .expect("member id")
+            .to_string();
+        let share = |short_id: Option<u64>,
+                     provider: Option<&str>,
+                     model: Option<&str>,
+                     effort: Option<&str>| {
+            builtin_team_model_share(
+                &state,
+                &team_session_id(&leader.id),
+                &TeamModelToolArgs {
+                    action: "share".to_string(),
+                    role: Some("李工".to_string()),
+                    model_short_id: short_id,
+                    provider: provider.map(str::to_string),
+                    model: model.map(str::to_string),
+                    conversation_id: None,
+                    reasoning_effort: effort.map(str::to_string),
+                },
+            )
+        };
+        // 按名字 + 指定档位。
+        let shared = share(
+            None,
+            Some("思考供应商"),
+            Some("effort-share-model"),
+            Some("high"),
+        )
+        .expect("share with effort");
+        assert_eq!(
+            shared["modelApiConfigId"].as_str(),
+            Some("provider-effort-share::effort-share-model::high")
+        );
+        assert_eq!(shared["reasoningEffort"].as_str(), Some("high"));
+        assert_eq!(
+            stored_conversation_model(&state, &member_id).as_deref(),
+            Some("provider-effort-share::effort-share-model::high")
+        );
+        // 按名字、不指定档位：落 medium（不是 none）。
+        let shared = share(None, Some("思考供应商"), Some("effort-share-model"), None)
+            .expect("share default effort");
+        assert_eq!(
+            shared["modelApiConfigId"].as_str(),
+            Some("provider-effort-share::effort-share-model::medium"),
+            "不指定档位必须落 medium，不能静默落最低档 none"
+        );
+        // 短 ID + 档位；短 ID 不带档位同样落 medium。
+        let shared = share(Some(81), None, None, Some("low")).expect("share short id with effort");
+        assert_eq!(
+            shared["modelApiConfigId"].as_str(),
+            Some("provider-effort-share::effort-share-model::low")
+        );
+        let shared = share(Some(81), None, None, None).expect("share short id default effort");
+        assert_eq!(
+            shared["modelApiConfigId"].as_str(),
+            Some("provider-effort-share::effort-share-model::medium")
+        );
+        // 非法档位：报错并列出可用档位，队员模型保持不变。
+        let before = stored_conversation_model(&state, &member_id);
+        let err = share(
+            None,
+            Some("思考供应商"),
+            Some("effort-share-model"),
+            Some("ultra"),
+        )
+        .expect_err("非法档位必须报错");
+        assert!(err.contains("没有思考等级「ultra」"), "{err}");
+        assert!(
+            err.contains("none / low / medium / high / xhigh / max"),
+            "{err}"
+        );
+        assert_eq!(
+            stored_conversation_model(&state, &member_id),
+            before,
+            "报错不得改队员模型"
+        );
+        // 省略模型推队长当前模型：不传档位保持队长当前档位（xhigh）。
+        let shared = share(None, None, None, None).expect("share leader model");
+        assert_eq!(
+            shared["modelApiConfigId"].as_str(),
+            Some(leader_endpoint.as_str())
+        );
+        assert_eq!(shared["reasoningEffort"].as_str(), Some("xhigh"));
+        // 省略模型但指定档位：换成该档。
+        let shared =
+            share(None, None, None, Some("none")).expect("share leader model with effort");
+        assert_eq!(
+            shared["modelApiConfigId"].as_str(),
+            Some("provider-effort-share::effort-share-model::none")
+        );
     }
 
     /// 窗口选择的三条分支：24 小时有数据用它；空就退 7 天；再空就是 empty。
@@ -21452,6 +21667,7 @@
                 model_short_id: None,
                 provider: Some(" 界面供应商 ".to_string()),
                 model: Some(" named-model ".to_string()),
+                reasoning_effort: None,
                 conversation_id: None,
             },
         )
@@ -21480,6 +21696,7 @@
                 model_short_id: None,
                 provider: Some(" #9 ".to_string()),
                 model: Some("other-model".to_string()),
+                reasoning_effort: None,
                 conversation_id: None,
             },
         )
@@ -21586,6 +21803,7 @@
                 model_short_id: None,
                 provider: Some("同名供应商".to_string()),
                 model: Some("shared-model".to_string()),
+                reasoning_effort: None,
                 conversation_id: None,
             },
         )
@@ -21830,6 +22048,7 @@
                 model_short_id: None,
                 provider: Some("唯一供应商".to_string()),
                 model: None,
+                reasoning_effort: None,
                 conversation_id: None,
             },
         )
@@ -21846,6 +22065,7 @@
                 model_short_id: None,
                 provider: None,
                 model: Some("only-model".to_string()),
+                reasoning_effort: None,
                 conversation_id: None,
             },
         )
@@ -22024,6 +22244,7 @@
                 model_short_id: Some(21),
                 provider: None,
                 model: None,
+                reasoning_effort: None,
                 conversation_id: None,
             },
         )

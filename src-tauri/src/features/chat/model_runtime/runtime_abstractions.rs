@@ -1199,8 +1199,9 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                                 .unwrap_or_else(|| "不可推".to_string())
                         };
                         lines.push(format!(
-                            "- {provider_mark} {provider_name} / {name}{model_mark} 成功率 {:.1}%（{requests} 次请求）{verdict}",
-                            rate * 100.0
+                            "- {provider_mark} {provider_name} / {name}{model_mark} 成功率 {:.1}%（{requests} 次请求）{verdict}{effort_note}",
+                            rate * 100.0,
+                            effort_note = team_model_receipt_effort_note(model)
                         ));
                     }
                     let excluded = receipt_array(value, "excluded");
@@ -1266,12 +1267,13 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                                     .unwrap_or_else(|| "不可推".to_string())
                             };
                             lines.push(format!(
-                                "- {provider_mark} {provider_name} / {name}{model_mark} 无记录{verdict}"
+                                "- {provider_mark} {provider_name} / {name}{model_mark} 无记录{verdict}{effort_note}",
+                                effort_note = team_model_receipt_effort_note(other)
                             ));
                         }
                     }
                     lines.push(
-                        "未出现在列表里的已配置模型仍可按名字推送。下一步用 team_model(action=share, provider=\"供应商名\"，或 provider=\"#短ID\", model=\"模型名\") 推送，也可传 model_short_id；都不传才推队长当前生效的模型。不要传 #- ，不要猜内部配置 id。"
+                        "未出现在列表里的已配置模型仍可按名字推送。下一步用 team_model(action=share, provider=\"供应商名\"，或 provider=\"#短ID\", model=\"模型名\") 推送，也可传 model_short_id；思考等级用 reasoning_effort 指定（取值看上面各条模型的思考等级，不传落 medium）；都不传模型才推队长当前生效的模型（此时不传 reasoning_effort 保持队长当前档位）。不要传 #- ，不要猜内部配置 id。"
                             .to_string(),
                     );
                 }
@@ -1288,8 +1290,12 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     Some("next_dispatch") => "下一次调度生效",
                     _ => "后续轮次生效",
                 };
+                let effort_note = value_string(value, "reasoningEffort")
+                    .filter(|text| !text.trim().is_empty())
+                    .map(|effort| format!("（思考等级 {effort}）"))
+                    .unwrap_or_default();
                 Some(format!(
-                    "已把 {display} 的模型切到 {model}，{timing}；继续当前编排即可，这一轮不用等它生效。"
+                    "已把 {display} 的模型切到 {model}{effort_note}，{timing}；继续当前编排即可，这一轮不用等它生效。"
                 ))
             }
         }
@@ -1696,6 +1702,22 @@ fn team_info_empty_roster_note(value: &Value) -> String {
 
 fn value_string(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(ToOwned::to_owned)
+}
+
+/// team_model 条目里的思考等级片段：`reasoningEfforts` 缺失或为空时不输出（兼容旧回执）。
+fn team_model_receipt_effort_note(item: &Value) -> String {
+    let labels: Vec<&str> = receipt_array(item, "reasoningEfforts")
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .collect();
+    if labels.is_empty() {
+        return String::new();
+    }
+    let default_effort = value_string(item, "defaultReasoningEffort")
+        .unwrap_or_else(|| "medium".to_string());
+    format!("；思考等级：{}（默认 {default_effort}）", labels.join(" / "))
 }
 
 fn provider_tool_metadata_from_value(tool_name: &str, value: &Value) -> ProviderToolMetadata {
@@ -2999,6 +3021,50 @@ mod runtime_tool_result_tests {
         assert!(
             !text.contains("当前没有可用模型记录"),
             "还有已配置模型时不许说没有可用模型：{text}"
+        );
+    }
+
+    /// 推模型的回执必须把档位端给模型：list 每条带可选思考等级，share 回执报实际落的档位。
+    #[test]
+    fn team_model_receipt_should_show_reasoning_effort() {
+        let value = serde_json::json!({
+            "window": "24h",
+            "models": [{
+                "providerShortId": 11,
+                "providerName": "某某供应商",
+                "modelName": "effort-model",
+                "modelShortId": 7,
+                "successRate": 1.0,
+                "requests": 1,
+                "pushable": true,
+                "reasoningEfforts": ["none", "low", "medium", "high", "xhigh", "max"],
+                "defaultReasoningEffort": "medium",
+            }],
+            "others": [],
+            "excluded": [],
+        });
+        let text = provider_tool_output_from_value("team_model", &value);
+        assert!(
+            text.contains("思考等级：none / low / medium / high / xhigh / max（默认 medium）"),
+            "list 回执必须把可选思考等级给到模型：{text}"
+        );
+        assert!(
+            text.contains("reasoning_effort"),
+            "list 回执要说明用哪个参数指定档位：{text}"
+        );
+        let shared = provider_tool_output_from_value(
+            "team_model",
+            &serde_json::json!({
+                "ok": true,
+                "displayName": "李工",
+                "modelName": "某某供应商/effort-model",
+                "reasoningEffort": "high",
+                "effectiveTiming": "next_dispatch",
+            }),
+        );
+        assert!(
+            shared.contains("（思考等级 high）"),
+            "share 回执要报实际落的档位：{shared}"
         );
     }
 }

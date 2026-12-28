@@ -286,6 +286,11 @@ struct TeamModelToolArgs {
     /// `share` 可选：用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。
     #[serde(default)]
     conversation_id: Option<String>,
+    /// `share` 可选：思考等级（候选值看 list 的 `reasoningEfforts`，前后空格忽略、大小写敏感）。
+    /// 指定了要推的模型却没给档位时落 `medium`；省略模型（推队长当前生效模型）且没给档位时
+    /// 保持队长此刻的档位。给了非法档位一律报错，不静默降档。
+    #[serde(default)]
+    reasoning_effort: Option<String>,
 }
 
 /// 短 ID 的宽容反序列化：模型可能给数字，也可能给数字字符串，也可能给空串。

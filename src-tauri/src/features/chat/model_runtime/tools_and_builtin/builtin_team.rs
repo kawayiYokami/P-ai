@@ -2338,6 +2338,8 @@ fn team_model_build_list_result(
             "tokens": tokens,
             "pushable": pushable_label.starts_with("可推"),
             "unpushableReason": (!pushable_label.starts_with("可推")).then_some(pushable_label),
+            "reasoningEfforts": team_model_reasoning_efforts(config, &ranking.provider_key),
+            "defaultReasoningEffort": TEAM_MODEL_DEFAULT_REASONING_EFFORT,
         }));
         if ranking.counters.excluded_failures() > 0 {
             excluded.push(serde_json::json!({
@@ -2355,7 +2357,7 @@ fn team_model_build_list_result(
         "models": models,
         "others": others,
         "excluded": excluded,
-        "note": "按成功率降序，标识与界面一致：供应商名 + 模型名就是寻址串，也可用任一短 ID。近期无请求记录的已配置模型列在 others：successRate 为 null、请求次数与 token 为 0，无数据就是无数据，不编造数字。excluded 里的鉴权 / 参数 / 上下文超长失败不计入成功率，单列供排查配置问题。share 可传 provider + model（界面那串字），也可传 model_short_id；两者都不传才推队长当前生效的模型。不可推的条目会写明原因。",
+        "note": "按成功率降序，标识与界面一致：供应商名 + 模型名就是寻址串，也可用任一短 ID。近期无请求记录的已配置模型列在 others：successRate 为 null、请求次数与 token 为 0，无数据就是无数据，不编造数字。excluded 里的鉴权 / 参数 / 上下文超长失败不计入成功率，单列供排查配置问题。模型按「供应商 + 模型 + 思考等级」寻址：reasoningEfforts 是该模型可选档位，share 用 reasoning_effort 指定，留空落 defaultReasoningEffort（medium），非法档位会报错并列出可用档位；成功率与 token 按模型聚合，不分档。share 可传 provider + model（界面那串字），也可传 model_short_id；两者都不传才推队长当前生效的模型（此时不传 reasoning_effort 就保持队长当前档位，传了就换成该档）。不可推的条目会写明原因。",
     })
 }
 
@@ -2404,6 +2406,8 @@ fn team_model_configured_others(
                 "tokens": 0,
                 "pushable": pushable_label.starts_with("可推"),
                 "unpushableReason": (!pushable_label.starts_with("可推")).then_some(pushable_label),
+                "reasoningEfforts": team_model_reasoning_efforts(config, &provider.id),
+                "defaultReasoningEffort": TEAM_MODEL_DEFAULT_REASONING_EFFORT,
             }));
         }
     }
@@ -2544,25 +2548,114 @@ fn team_model_pushable_label(config: &AppConfig, provider_key: &str, model_name:
     "可推"
 }
 
-/// `builtin_team_model_list` 的统计键 → 可推端点。
-/// 从 `builtin_team_model_share` 抽出来，只为本轮寻址解析复用，不改既有调用口径。
-fn team_model_endpoint_for_key(
+/// 推模型不指定思考等级时落的档位：与前端模型选择器默认档一致（medium）。
+/// 文本协议的可选档位集合都含 medium（codex 五档、其余六档），正常不会缺失。
+const TEAM_MODEL_DEFAULT_REASONING_EFFORT: &str = "medium";
+
+/// 某供应商（配置 id）的模型可选思考等级；供应商已不在配置里时返回空数组。
+fn team_model_reasoning_efforts(config: &AppConfig, provider_key: &str) -> Vec<String> {
+    config
+        .api_providers
+        .iter()
+        .find(|provider| provider.id == provider_key)
+        .map(|provider| reasoning_efforts_for_request_format(provider.request_format))
+        .unwrap_or_default()
+}
+
+/// 端点 id 的宽容拆解：前两段是供应商与模型，第三段是思考等级，两段式端点第三段为空。
+/// 与 `parse_api_endpoint_id` 的差别只在此处容忍两段式旧情形。
+fn team_model_endpoint_parts(endpoint_id: &str) -> Option<(String, String, Option<String>)> {
+    let mut parts = endpoint_id.trim().splitn(3, "::");
+    let provider_id = parts.next()?.trim().to_string();
+    let model_name = parts.next()?.trim().to_string();
+    if provider_id.is_empty() || model_name.is_empty() {
+        return None;
+    }
+    let effort = parts
+        .next()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    Some((provider_id, model_name, effort))
+}
+
+/// 某模型的全部可推端点：供应商 + 模型名匹配、启用文本、且协议能聊天。
+/// 一个模型几档思考等级就是几条端点，顺序跟 `api_configs` 一致（档位序）。
+fn team_model_chat_endpoints(
     config: &AppConfig,
     provider_key: &str,
     model_name: &str,
-) -> Option<ApiConfig> {
+) -> Vec<ApiConfig> {
     config
         .api_configs
         .iter()
-        .find(|api| {
+        .filter(|api| {
             api.enable_text
                 && api.request_format.is_chat_text()
                 && api.model.trim() == model_name.trim()
-                && parse_api_endpoint_id(&api.id)
-                    .map(|(provider_id, _, _)| provider_id == provider_key)
-                    .unwrap_or(false)
+                && team_model_endpoint_parts(&api.id)
+                    .is_some_and(|(provider_id, _, _)| provider_id == provider_key.trim())
         })
         .cloned()
+        .collect()
+}
+
+/// 某供应商配置 id 的展示名：文案里给模型看，内部 id 不进回执。
+fn team_model_provider_label(config: &AppConfig, provider_id: &str) -> String {
+    config
+        .api_providers
+        .iter()
+        .find(|provider| provider.id == provider_id)
+        .map(|provider| provider.name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| provider_id.to_string())
+}
+
+/// 在端点集合里按思考等级挑一条。
+///
+/// - 指定了档位：只在带档端点里精确匹配；匹配不上就报错并列出可用档位，不静默降档
+///   （推模型是主动选择，降档会让模型以为设了 high 实际落到 none）。
+/// - 没指定档位：优先 `medium`；该模型只有两段式无档端点时原样取第一条，保持旧行为。
+fn team_model_pick_endpoint(
+    endpoints: &[ApiConfig],
+    provider_label: &str,
+    model_name: &str,
+    requested_effort: Option<&str>,
+) -> Result<ApiConfig, String> {
+    let Some(first) = endpoints.first() else {
+        return Err(format!(
+            "「{provider_label}」下的模型「{model_name}」目前不可推（没有能聊天的端点），未修改模型，对用户无影响；请先调用 team_model(action=list) 查看这条的不可推原因。"
+        ));
+    };
+    let effort_of =
+        |api: &ApiConfig| team_model_endpoint_parts(&api.id).and_then(|(_, _, effort)| effort);
+    match requested_effort {
+        Some(requested) => {
+            if let Some(found) = endpoints
+                .iter()
+                .find(|api| effort_of(api).as_deref() == Some(requested))
+            {
+                return Ok(found.clone());
+            }
+            let available: Vec<String> = endpoints.iter().filter_map(effort_of).collect();
+            let available_text = if available.is_empty() {
+                "该模型没有可选的思考等级".to_string()
+            } else {
+                available.join(" / ")
+            };
+            Err(format!(
+                "模型「{model_name}」没有思考等级「{requested}」，未修改模型，对用户无影响；可用档位：{available_text}。请从 team_model(action=list) 的 reasoningEfforts 里选一档后重试。"
+            ))
+        }
+        None => {
+            if let Some(found) = endpoints.iter().find(|api| {
+                effort_of(api).as_deref() == Some(TEAM_MODEL_DEFAULT_REASONING_EFFORT)
+            }) {
+                return Ok(found.clone());
+            }
+            Ok(first.clone())
+        }
+    }
 }
 
 /// 按名字解析要推的端点：界面写什么，这里认什么。
@@ -2574,6 +2667,7 @@ fn team_model_resolve_named_endpoint(
     config: &AppConfig,
     provider: &str,
     model: &str,
+    requested_effort: Option<&str>,
 ) -> Result<ApiConfig, String> {
     let provider_arg = provider.trim();
     let model_arg = model.trim();
@@ -2661,11 +2755,8 @@ fn team_model_resolve_named_endpoint(
         return Err(lines.join("\n"));
     }
     let provider_id = matches[0].clone();
-    team_model_endpoint_for_key(config, provider_id.as_str(), model_arg).ok_or_else(|| {
-        format!(
-            "「{provider_arg}」下的模型「{model_arg}」目前不可推（没有能聊天的端点），未修改模型，对用户无影响；请先调用 team_model(action=list) 查看这条的不可推原因。"
-        )
-    })
+    let endpoints = team_model_chat_endpoints(config, provider_id.as_str(), model_arg);
+    team_model_pick_endpoint(&endpoints, provider_arg, model_arg, requested_effort)
 }
 
 /// 校验一条 api_config 能不能真的推过去：能拿到 key、能用于聊天文本。
@@ -2742,10 +2833,15 @@ fn builtin_team_model_share(
         return Err(format!("「{display_name}」的会话已不存在，无法推送模型，对用户无影响；请先调用 team_info 刷新名册，必要时重新招募。"));
     }
     let config = state_read_config_cached(state)?;
-    // 寻址优先级：名字（界面那串字）与模型短 ID 都能到同一个端点，短 ID 更精确时优先用它。
-    // 短 ID 留空且名字也没给，才是推队长自己此刻在用的那个模型。
+    let requested_effort = args
+        .reasoning_effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    // 寻址优先级：短 ID（模型级）先定位模型、再按思考等级落端点；短 ID 留空看名字；都不传才推队长当前生效模型。
+    // 短 ID 挂在模型条目上，一个模型几档端点共享同号，所以它只能定位模型，档位另由 reasoning_effort 定。
     let target_model = if let Some(short_id) = args.model_short_id {
-        let api = config
+        let anchor = config
             .api_configs
             .iter()
             .find(|api| api.short_id == Some(short_id))
@@ -2754,7 +2850,18 @@ fn builtin_team_model_share(
                     "没有短 ID 为 {short_id} 的模型配置，未修改模型，对用户无影响；请先调用 team_model(action=list) 查看有效模型名与短 ID 后重试。"
                 )
             })?;
-        team_model_validate_pushable_model(state, &config, api)?
+        let (provider_id, model_name) = team_model_endpoint_parts(&anchor.id)
+            .map(|(provider_id, model_name, _)| (provider_id, model_name))
+            .ok_or_else(|| {
+                format!(
+                    "短 ID 为 {short_id} 的模型配置端点格式无法解析，未修改模型，对用户无影响。"
+                )
+            })?;
+        let endpoints = team_model_chat_endpoints(&config, &provider_id, &model_name);
+        let provider_label = team_model_provider_label(&config, &provider_id);
+        let api =
+            team_model_pick_endpoint(&endpoints, &provider_label, &model_name, requested_effort)?;
+        team_model_validate_pushable_model(state, &config, &api)?
     } else if let (Some(provider_arg), Some(model_arg)) = (
         args.provider
             .as_deref()
@@ -2765,7 +2872,7 @@ fn builtin_team_model_share(
             .map(str::trim)
             .filter(|value| !value.is_empty()),
     ) {
-        let api = team_model_resolve_named_endpoint(&config, provider_arg, model_arg)?;
+        let api = team_model_resolve_named_endpoint(&config, provider_arg, model_arg, requested_effort)?;
         team_model_validate_pushable_model(state, &config, &api)?
     } else if args.provider.as_deref().is_some_and(|value| !value.trim().is_empty())
         || args.model.as_deref().is_some_and(|value| !value.trim().is_empty())
@@ -2793,8 +2900,27 @@ fn builtin_team_model_share(
             "{detail}，未修改模型，对用户无影响；provider 与 model 必须同时传入（界面上显示的「供应商 / 模型」整串），请补齐后重试。"
         ));
     } else {
-        resolve_effective_conversation_model(state, &config, &leader_conversation_id)
-            .ok_or_else(|| "队长当前没有可用模型，未修改队员模型，对用户无影响；请先为队长配置可用模型，或在 share 时显式传入 provider 与 model（界面上的供应商名和模型名）。".to_string())?
+        let leader_api_config_id =
+            resolve_effective_conversation_model(state, &config, &leader_conversation_id)
+                .ok_or_else(|| "队长当前没有可用模型，未修改队员模型，对用户无影响；请先为队长配置可用模型，或在 share 时显式传入 provider 与 model（界面上的供应商名和模型名）。".to_string())?;
+        match requested_effort {
+            None => leader_api_config_id,
+            Some(effort) => {
+                // 推队长模型但换一档：从队长端点拆出 供应商 + 模型，再在该模型端点里按档位定位。
+                let (provider_id, model_name) = team_model_endpoint_parts(&leader_api_config_id)
+                    .map(|(provider_id, model_name, _)| (provider_id, model_name))
+                    .ok_or_else(|| "队长当前模型的端点格式无法解析，未修改队员模型，对用户无影响。".to_string())?;
+                let endpoints = team_model_chat_endpoints(&config, &provider_id, &model_name);
+                let provider_label = team_model_provider_label(&config, &provider_id);
+                let api = team_model_pick_endpoint(
+                    &endpoints,
+                    &provider_label,
+                    &model_name,
+                    Some(effort),
+                )?;
+                team_model_validate_pushable_model(state, &config, &api)?
+            }
+        }
     };
     let previous_model = conversation_service_v2()
         .get_conversation_meta(state, &member_conversation_id)
@@ -2819,9 +2945,11 @@ fn builtin_team_model_share(
     } else {
         "next_dispatch"
     };
+    let target_effort = team_model_endpoint_parts(&target_model).and_then(|(_, _, effort)| effort);
     runtime_log_info(format!(
-        "[工具] 完成 任务=队长推送模型 智能体={display_name} 原值={} 模型={target_model} 时机={effective_timing}",
-        previous_model.as_deref().unwrap_or("")
+        "[工具] 完成 任务=队长推送模型 智能体={display_name} 原值={} 模型={target_model} 档位={} 时机={effective_timing}",
+        previous_model.as_deref().unwrap_or(""),
+        target_effort.as_deref().unwrap_or("")
     ));
     Ok(serde_json::json!({
         "ok": true,
@@ -2832,6 +2960,7 @@ fn builtin_team_model_share(
         "previousModelApiConfigId": previous_model,
         "modelApiConfigId": target_model,
         "modelName": target_model_name,
+        "reasoningEffort": target_effort,
         "effectiveTiming": effective_timing,
     }))
 }
