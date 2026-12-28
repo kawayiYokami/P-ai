@@ -21279,6 +21279,19 @@
             stored_conversation_model(&state, &member_id).as_deref(),
             Some("provider-effort-share::effort-share-model::high")
         );
+        // 大小写不敏感：模型名与档位换个写法照样命中同一条端点（写回的是配置里的原始 id）。
+        let shared = share(
+            None,
+            Some("思考供应商"),
+            Some("EFFORT-SHARE-MODEL"),
+            Some("HIGH"),
+        )
+        .expect("share with uppercase model and effort");
+        assert_eq!(
+            shared["modelApiConfigId"].as_str(),
+            Some("provider-effort-share::effort-share-model::high")
+        );
+        assert_eq!(shared["reasoningEffort"].as_str(), Some("high"));
         // 按名字、不指定档位：落 medium（不是 none）。
         let shared = share(None, Some("思考供应商"), Some("effort-share-model"), None)
             .expect("share default effort");

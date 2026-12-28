@@ -2474,7 +2474,7 @@ fn team_model_provider_info(
         .iter()
         .find(|item| item.id == provider_key)?;
     let model = provider.models.iter().find(|item| {
-        !item.deprecated && item.model.trim() == model_name.trim()
+        !item.deprecated && team_model_name_eq(&item.model, model_name)
     });
     let model_short_id = model.and_then(|item| item.short_id);
     let provider_name = provider.name.trim().to_string();
@@ -2513,7 +2513,7 @@ fn team_model_pushable_label(config: &AppConfig, provider_key: &str, model_name:
     let named = provider
         .models
         .iter()
-        .filter(|item| item.model.trim() == model_name.trim())
+        .filter(|item| team_model_name_eq(&item.model, model_name))
         .collect::<Vec<_>>();
     if named.is_empty() {
         return "该模型已不在供应商的模型列表里";
@@ -2542,6 +2542,12 @@ fn team_model_pushable_label(config: &AppConfig, provider_key: &str, model_name:
         return "供应商没有可用的密钥";
     }
     "可推"
+}
+
+/// 模型名比较：去前后空格后大小写不敏感。供应商侧也是同一口径，
+/// 入参大小写与配置写法不一致时照常命中（写回的是配置里的原始端点 id）。
+fn team_model_name_eq(left: &str, right: &str) -> bool {
+    left.trim().eq_ignore_ascii_case(right.trim())
 }
 
 /// 推模型不指定思考等级时落的档位：与前端模型选择器默认档一致（medium）。
@@ -2578,7 +2584,7 @@ fn team_model_chat_endpoints(
         .filter(|api| {
             api.enable_text
                 && api.request_format.is_chat_text()
-                && api.model.trim() == model_name.trim()
+                && team_model_name_eq(&api.model, model_name)
                 && team_model_endpoint_parts(&api.id)
                     .is_some_and(|(provider_id, _, _)| provider_id == provider_key.trim())
         })
@@ -2619,7 +2625,7 @@ fn team_model_pick_endpoint(
         Some(requested) => {
             if let Some(found) = endpoints
                 .iter()
-                .find(|api| effort_of(api).as_deref() == Some(requested))
+                .find(|api| effort_of(api).is_some_and(|effort| effort.eq_ignore_ascii_case(requested)))
             {
                 return Ok(found.clone());
             }
@@ -2635,7 +2641,7 @@ fn team_model_pick_endpoint(
         }
         None => {
             if let Some(found) = endpoints.iter().find(|api| {
-                effort_of(api).as_deref() == Some(TEAM_MODEL_DEFAULT_REASONING_EFFORT)
+                effort_of(api).is_some_and(|effort| effort.eq_ignore_ascii_case(TEAM_MODEL_DEFAULT_REASONING_EFFORT))
             }) {
                 return Ok(found.clone());
             }
@@ -2647,7 +2653,7 @@ fn team_model_pick_endpoint(
 /// 按名字解析要推的端点：界面写什么，这里认什么。
 ///
 /// 供应商侧接受三样写法：显示名（去空格、大小写不敏感）、短 ID（`#12` 或纯数字 `12`）。
-/// 模型名只认去空格后的完全相等（真实模型标识大小写敏感）。
+/// 模型名去空格后按大小写不敏感匹配：入参大小写与配置写法不一致时照常命中。
 /// 命中的供应商里没有该模型、或多个同名供应商都有该模型时，一律报错并列出候选，不默默选第一条。
 fn team_model_resolve_named_endpoint(
     config: &AppConfig,
@@ -2692,7 +2698,7 @@ fn team_model_resolve_named_endpoint(
         if entry
             .models
             .iter()
-            .any(|item| !item.deprecated && item.model.trim() == model_arg)
+            .any(|item| !item.deprecated && team_model_name_eq(&item.model, model_arg))
         {
             matches.push(entry.id.clone());
         }
@@ -2719,7 +2725,7 @@ fn team_model_resolve_named_endpoint(
                 let model_mark = candidate
                     .models
                     .iter()
-                    .find(|item| item.model.trim() == model_arg && !item.deprecated)
+                    .find(|item| team_model_name_eq(&item.model, model_arg) && !item.deprecated)
                     .and_then(|item| item.short_id)
                     .map(|number| format!("模型短 ID #{number}"))
                     .unwrap_or_else(|| "该模型没有模型短 ID".to_string());

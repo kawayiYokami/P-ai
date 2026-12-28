@@ -1271,7 +1271,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                         }
                     }
                     lines.push(
-                        "未出现在列表里的已配置模型仍可按名字推送。下一步用 team_model(action=share, provider=\"供应商名\"，或 provider=\"#短ID\", model=\"模型名\") 推送，也可传 model_short_id；思考等级用 reasoning_effort 指定（不传落 medium）；都不传模型才推队长当前生效的模型（此时不传 reasoning_effort 保持队长当前档位）。不要传 #- ，不要猜内部配置 id。"
+                        "未出现在列表里的已配置模型仍可按名字推送。下一步用 team_model(action=share, provider=\"供应商名\"，或 provider=\"#短ID\", model=\"模型名\") 推送，也可传 model_short_id；思考等级除用户要求外不用传 reasoning_effort（不传落 medium）；都不传模型才推队长当前生效的模型（此时不传 reasoning_effort 保持队长当前档位）。不要传 #- ，不要猜内部配置 id。"
                             .to_string(),
                     );
                 }
@@ -3034,6 +3034,10 @@ mod runtime_tool_result_tests {
         assert!(
             text.contains("reasoning_effort"),
             "list 回执要说明用哪个参数指定档位：{text}"
+        );
+        assert!(
+            text.contains("除用户要求外"),
+            "list 回执要说清用户没要求时不用传档位：{text}"
         );
         let shared = provider_tool_output_from_value(
             "team_model",

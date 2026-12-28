@@ -280,15 +280,15 @@ struct TeamModelToolArgs {
     #[serde(default)]
     provider: Option<String>,
     /// `share` 可选：要推的模型名（界面上那串字，如 `deepseek-v4.1-flash`），必须与 `provider` 同给；
-    /// 前后空格忽略，大小写敏感。
+    /// 前后空格忽略，大小写不敏感。
     #[serde(default)]
     model: Option<String>,
     /// `share` 可选：用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。
     #[serde(default)]
     conversation_id: Option<String>,
-    /// `share` 可选：思考等级（候选值看 list 的 `reasoningEfforts`，前后空格忽略、大小写敏感）。
-    /// 指定了要推的模型却没给档位时落 `medium`；省略模型（推队长当前生效模型）且没给档位时
-    /// 保持队长此刻的档位。给了非法档位一律报错，不静默降档。
+    /// `share` 可选：思考等级（前后空格忽略、大小写不敏感）。
+    /// 用户没要求思考等级时不要传：指定了要推的模型却没给档位时落 `medium`；省略模型（推队长当前生效模型）
+    /// 且没给档位时保持队长此刻的档位。给了非法档位一律报错，不静默降档。
     #[serde(default)]
     reasoning_effort: Option<String>,
 }
