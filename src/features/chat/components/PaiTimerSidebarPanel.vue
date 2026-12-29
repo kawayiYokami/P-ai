@@ -203,6 +203,7 @@ const rowContent = computed(() => {
       title: resolveConversationDisplayTitle(item, {
         locale: locale.value,
         untitledLabel: t("chat.untitledConversation"),
+        draftLabel: t("chat.draftRecipientDefaultTitle"),
         systemNotificationLabel: t("chat.timerSidebar.systemConversation"),
       }),
       conversation: item,

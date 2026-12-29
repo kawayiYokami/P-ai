@@ -241,7 +241,7 @@ function memberLabel(member: TeamMemberTileItem): string {
       teamName: member.teamName,
       agentName: member.agentName,
     },
-    { locale: locale.value, untitledLabel: t("chat.untitledConversation") },
+    { locale: locale.value, untitledLabel: t("chat.untitledConversation"), draftLabel: t("chat.draftRecipientDefaultTitle") },
   );
 }
 

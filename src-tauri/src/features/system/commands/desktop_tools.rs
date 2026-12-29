@@ -1275,6 +1275,15 @@ fn apply_conversation_chat_workspace_changes(
         shell_worktree_path,
     )?;
     mark_prompt_cache_rebuild_for_system_environment_by_conversation(state, conversation_id);
+    // 概览项的 workspace_label / workspace_root_path 取自会话工作区，侧边栏的来源徽标与项目分组都读它：
+    // 改完工作区不推概览项，侧边栏就停在旧项目上（前端本地同步只覆盖当前会话、单窗口）。
+    if let Err(err) =
+        emit_unarchived_conversation_overview_item_updated_from_state(state, conversation_id)
+    {
+        runtime_log_warn(format!(
+            "[工作区] 失败 任务=推送会话概览项 会话={conversation_id} 错误={err}"
+        ));
+    }
     Ok(updated)
 }
 

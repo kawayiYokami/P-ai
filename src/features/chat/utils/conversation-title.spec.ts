@@ -62,4 +62,24 @@ describe("resolveConversationDisplayTitle", () => {
       isSystemNotificationConversation: true,
     })).toBe("系统通知");
   });
+
+  it("草稿会话还没起标题时显示「新会话」，不落时间兜底", () => {
+    const title = resolve({
+      conversationId: "c1",
+      title: "c1",
+      isDraft: true,
+      updatedAt: "2026-12-29T20:58:00+08:00",
+    });
+    expect(title).toBe("新会话");
+    expect(title).not.toContain(":");
+  });
+
+  it("草稿会话填了标题就显示用户填的标题", () => {
+    expect(resolve({
+      conversationId: "c1",
+      title: "整理发布流程",
+      isDraft: true,
+      updatedAt: "2026-12-29T20:58:00+08:00",
+    })).toBe("整理发布流程");
+  });
 });

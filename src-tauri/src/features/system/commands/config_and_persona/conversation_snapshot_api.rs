@@ -2190,4 +2190,84 @@ mod conversation_snapshot_api_tests {
             "重发的父会话概览项里，侧会话待办必须是运行时最新值"
         );
     }
+
+    #[test]
+    fn changing_conversation_workspace_should_emit_overview_item_with_new_workspace() {
+        // 守的是「改工作区后不推概览项」这条退化：侧边栏的来源徽标与项目分组读概览项的
+        // workspaceLabel / workspaceRootPath，不推送就停在旧项目上。
+        let state = crate::tests::test_chat_runtime_state();
+        let old_root = state.llm_workspace_path.join("old-project");
+        let new_root = state.llm_workspace_path.join("new-project");
+        std::fs::create_dir_all(&old_root).expect("create old workspace dir");
+        std::fs::create_dir_all(&new_root).expect("create new workspace dir");
+
+        let conversation_id = "conv-workspace-overview-item";
+        let now = now_iso();
+        let mut conversation = crate::tests::test_chat_conversation(conversation_id, "active", &now);
+        conversation.shell_workspaces = vec![ShellWorkspaceConfig {
+            id: "workspace-old".to_string(),
+            name: "旧项目".to_string(),
+            path: old_root.to_string_lossy().to_string(),
+            level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+            access: "full_access".to_string(),
+            built_in: false,
+        }];
+        write_conversation_shard(&state.data_path, &conversation).expect("write shard");
+        state_mark_conversation_direct_persisted(&state, &conversation).expect("mark persisted");
+
+        let (probe_tx, mut probe_rx) = tokio::sync::mpsc::unbounded_channel::<serde_json::Value>();
+        let probe_id = format!("workspace-overview-probe-{}", Uuid::new_v4());
+        if let Ok(mut clients) = ide_context_chat_clients().lock() {
+            clients.insert(probe_id.clone(), probe_tx);
+        }
+
+        let result = apply_conversation_chat_workspace_changes(
+            &state,
+            conversation_id,
+            Some(None),
+            Some(vec![ShellWorkspaceConfig {
+                id: "workspace-new".to_string(),
+                name: "新项目".to_string(),
+                path: new_root.to_string_lossy().to_string(),
+                level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+                access: "full_access".to_string(),
+                built_in: false,
+            }]),
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+
+        if let Ok(mut clients) = ide_context_chat_clients().lock() {
+            clients.remove(&probe_id);
+        }
+        result.expect("update conversation shell workspace");
+
+        let mut workspace_items = Vec::new();
+        while let Ok(message) = probe_rx.try_recv() {
+            if message["method"].as_str() != Some("conversation.overviewItemUpdated") {
+                continue;
+            }
+            let item = &message["params"]["conversation"];
+            if item["conversationId"].as_str() == Some(conversation_id) {
+                workspace_items.push(item.clone());
+            }
+        }
+
+        let last = workspace_items
+            .last()
+            .expect("改工作区后必须推送该会话的概览项");
+        assert_eq!(
+            last["workspaceLabel"].as_str(),
+            Some("新项目"),
+            "概览项的工作区标签必须换成新项目"
+        );
+        assert_eq!(
+            last["workspaceRootPath"].as_str(),
+            Some(new_root.to_string_lossy().as_ref()),
+            "概览项的工作区根路径必须换成新项目"
+        );
+    }
 }

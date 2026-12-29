@@ -13,6 +13,8 @@ export type IndexedConversation = {
 export type IndexConversationsOptions = {
   /** 一条会话都取不到标题时的兜底文案，调用方传 `chat.untitledConversation` */
   untitledLabel?: string;
+  /** 草稿会话还没标题时的显示名，调用方传 `chat.draftRecipientDefaultTitle` */
+  draftLabel?: string;
   locale?: string;
 };
 
@@ -36,6 +38,7 @@ export function indexConversations(
   const items = Array.isArray(list) ? list : [];
   const titleOptions = {
     untitledLabel: String(options.untitledLabel || "").trim() || DEFAULT_UNTITLED_LABEL,
+    draftLabel: String(options.draftLabel || "").trim() || undefined,
     locale: options.locale,
   };
   return [...items]

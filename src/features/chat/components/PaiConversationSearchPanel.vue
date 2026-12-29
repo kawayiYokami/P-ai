@@ -345,6 +345,7 @@ const placeholderText = computed(() => (
 const titleSearchLabels = computed<ConversationTitleSearchLabels>(() => ({
   locale: locale.value,
   untitledLabel: t("chat.untitledConversation"),
+  draftLabel: t("chat.draftRecipientDefaultTitle"),
   systemNotificationLabel: t("chat.systemPersona"),
   noPreviewLabel: t("chat.conversationNoPreview"),
   previewPdfLabel: t("chat.previewPdf"),
@@ -471,6 +472,7 @@ function conversationTitle(item: ChatConversationOverviewItem): string {
   return resolveConversationDisplayTitle(item, {
     locale: locale.value,
     untitledLabel: t("chat.untitledConversation"),
+    draftLabel: t("chat.draftRecipientDefaultTitle"),
     systemNotificationLabel: t("chat.systemPersona"),
   });
 }

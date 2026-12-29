@@ -17,6 +17,7 @@ export type ConversationTitleLike = Partial<Pick<
   | "updatedAt"
   | "lastMessageAt"
   | "isSystemNotificationConversation"
+  | "isDraft"
 >> & {
   /** 子会话摘要用 `conversationKind` 表达类型（如 side_chat），与 `kind` 二选一 */
   conversationKind?: string;
@@ -31,6 +32,8 @@ type ResolveConversationDisplayTitleOptions = {
   untitledLabel: string;
   /** 系统通知会话的标题；缺省时回退到中文常量，用于没有 i18n 上下文的调用方 */
   systemNotificationLabel?: string;
+  /** 草稿会话还没标题时的显示名；缺省时回退到中文常量，用于没有 i18n 上下文的调用方 */
+  draftLabel?: string;
 };
 
 function normalizedTitlePart(value?: string, conversationId?: string): string {
@@ -42,6 +45,9 @@ function normalizedTitlePart(value?: string, conversationId?: string): string {
 }
 
 export const SYSTEM_NOTIFICATION_DISPLAY_TITLE = "系统通知";
+
+/** 草稿会话还没起标题时的显示名；与草稿卡的默认标题同口径 */
+export const DRAFT_CONVERSATION_DISPLAY_TITLE = "新会话";
 
 export function formatConversationFallbackTitle(value?: string, locale?: string): string {
   const rawValue = normalizedTitlePart(value);
@@ -69,11 +75,13 @@ export function formatConversationFallbackTitle(value?: string, locale?: string)
 
 /**
  * 降级链：会话标题 → 摘要标题 → 时间兜底 → 人格名 → 「未命名会话」。
+ * 草稿会话（isDraft）只有一条：会话标题 → 草稿显示名（新会话），不落时间兜底。
  *
  * - 标题等于会话 id 时视为「还没起标题」，后端在标题为空时会把 id 写进 title。
  * - 时间兜底让人知道这是个「几点的会话」，比一串 id 有用。
  * - 人格名只对人参与的会话有意义（队员在队时带角色名、追问带执行人格名），
  *   它排在时间之后：有时有人的意图仍有价值，但它确实不是标题。
+ * - 草稿还没有任何消息，时间兜底会让它显示成「12/29 20:58」，而草稿本身是「新会话」。
  */
 export function resolveConversationDisplayTitle(
   item: ConversationTitleLike,
@@ -87,6 +95,11 @@ export function resolveConversationDisplayTitle(
     return normalizedTitlePart(item.remoteContactDisplayName)
       || normalizedTitlePart(item.title, item.conversationId)
       || options.untitledLabel;
+  }
+  if (item.isDraft) {
+    return normalizedTitlePart(item.title, item.conversationId)
+      || String(options.draftLabel || "").trim()
+      || DRAFT_CONVERSATION_DISPLAY_TITLE;
   }
   return normalizedTitlePart(item.title, item.conversationId)
     || normalizedTitlePart(item.summaryTitle, item.conversationId)

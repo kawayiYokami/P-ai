@@ -982,6 +982,7 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
       ? teamDisplayName
       : resolveConversationDisplayTitle(conversation, {
           untitledLabel: props.t("chat.untitledConversation"),
+          draftLabel: props.t("chat.draftRecipientDefaultTitle"),
         }),
     // 降级链要用的原始字段：磁贴那边还要再算一次，不能拿已兜底过的 label 当标题
     rawTitle: String(conversation.title || "").trim(),

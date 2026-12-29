@@ -91,6 +91,7 @@ const dropdownDirection = ref<"up" | "down">("down");
 /** 倒序：最近更新的排最前，#1 就是最新的那一条 */
 const options = computed(() => indexConversations(props.conversations, {
   untitledLabel: t("chat.untitledConversation"),
+  draftLabel: t("chat.draftRecipientDefaultTitle"),
   locale: locale.value,
 }));
 

@@ -1004,6 +1004,7 @@ function conversationDisplayTitle(
   return resolveConversationDisplayTitle(item, {
     locale: locale.value,
     untitledLabel: t("chat.untitledConversation"),
+    draftLabel: t("chat.draftRecipientDefaultTitle"),
     systemNotificationLabel: t("chat.systemPersona"),
   });
 }
