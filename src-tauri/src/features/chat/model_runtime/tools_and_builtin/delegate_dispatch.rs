@@ -150,6 +150,7 @@ mod delegate_dispatch_tests {
             mode: None,
             target_agent: Some("worker".to_string()),
             model: None,
+            reasoning_effort: None,
             prompt: prompt.to_string(),
         }
     }
@@ -284,6 +285,19 @@ mod delegate_dispatch_tests {
         )
         .expect("带 model 应能解析");
         assert_eq!(with_model.model.as_deref(), Some("供应商/模型"));
+
+        let with_effort = parse_runtime_tool_args::<DelegateToolArgs>(
+            r#"{"targetAgent":"worker","prompt":"正文","model":"供应商/模型","reasoning_effort":"high"}"#,
+        )
+        .expect("带 reasoning_effort 应能解析");
+        assert_eq!(with_effort.reasoning_effort.as_deref(), Some("high"));
+        assert_eq!(
+            validate_delegate_args(&with_effort, true)
+                .expect("model + reasoning_effort 合法")
+                .reasoning_effort
+                .as_deref(),
+            Some("high")
+        );
     }
 
     #[test]
@@ -319,6 +333,20 @@ mod delegate_dispatch_tests {
         );
     }
 
+    /// `reasoning_effort` 只在指定了 `model` 时有意义，单独传必须报错而不是被悄悄忽略。
+    #[test]
+    fn validate_delegate_args_should_reject_reasoning_effort_without_model() {
+        let mut args = delegate_args("正文");
+        args.reasoning_effort = Some("high".to_string());
+        assert_eq!(
+            validate_delegate_args(&args, true).unwrap_err(),
+            "delegate.reasoning_effort 需要与 model 一起指定"
+        );
+        args.model = Some("供应商甲/gpt-x".to_string());
+        let validated = validate_delegate_args(&args, true).expect("带 model 时应合法");
+        assert_eq!(validated.reasoning_effort.as_deref(), Some("high"));
+    }
+
     /// 任务书正文只认 `prompt`：标题从它首行截 32 字，空则「未命名委托」。
     #[test]
     fn delegate_title_from_goal_should_take_first_line_trimmed_to_32_chars() {
@@ -331,9 +359,32 @@ mod delegate_dispatch_tests {
         assert_eq!(delegate_title_from_goal("   "), "未命名委托");
     }
 
-    /// 强制模型：apiConfigId 精确优先；供应商/模型与裸模型名唯一匹配；多义报错并列候选。
+    fn provider_with_models(
+        id: &str,
+        name: &str,
+        short_id: u64,
+        models: &[&str],
+    ) -> ApiProviderConfig {
+        let mut provider = ApiProviderConfig {
+            id: id.to_string(),
+            short_id: Some(short_id),
+            name: name.to_string(),
+            ..ApiProviderConfig::default()
+        };
+        provider.models = models
+            .iter()
+            .map(|model| ApiModelConfig {
+                model: (*model).to_string(),
+                ..ApiModelConfig::default()
+            })
+            .collect();
+        provider
+    }
+
+    /// 强制模型：apiConfigId 精确优先；供应商名/模型名、供应商短 ID/模型名、裸模型名唯一匹配；
+    /// 同名供应商多义时报错并列候选，让人改用短 ID，不猜。
     #[test]
-    fn delegate_model_override_should_resolve_exact_and_reject_ambiguous() {
+    fn delegate_model_override_should_resolve_by_name_and_reject_ambiguous() {
         let mut config = AppConfig::default();
         let mut api_a = ApiConfig::default();
         api_a.id = api_endpoint_id("provider-a", "gpt-x", &default_reasoning_effort());
@@ -346,48 +397,139 @@ mod delegate_dispatch_tests {
         api_c.model = "gpt-y".to_string();
         config.api_configs = vec![api_a.clone(), api_b.clone(), api_c.clone()];
         config.api_providers = vec![
-            ApiProviderConfig {
-                id: "provider-a".to_string(),
-                name: "供应商甲".to_string(),
-                ..ApiProviderConfig::default()
-            },
-            ApiProviderConfig {
-                id: "provider-b".to_string(),
-                name: "供应商乙".to_string(),
-                ..ApiProviderConfig::default()
-            },
+            provider_with_models("provider-a", "供应商甲", 11, &["gpt-x", "gpt-y"]),
+            provider_with_models("provider-b", "供应商乙", 12, &["gpt-x"]),
         ];
 
         assert_eq!(
-            resolve_delegate_model_override_id(&config, &api_b.id).expect("精确命中"),
+            resolve_delegate_model_override_id(&config, &api_b.id, None).expect("精确命中"),
             api_b.id
         );
         assert_eq!(
-            resolve_delegate_model_override_id(&config, "供应商甲/gpt-x").expect("供应商名命中"),
+            resolve_delegate_model_override_id(&config, "供应商甲/gpt-x", None)
+                .expect("供应商名命中"),
             api_a.id
         );
         assert_eq!(
-            resolve_delegate_model_override_id(&config, "provider-a/gpt-y").expect("供应商 id 命中"),
+            resolve_delegate_model_override_id(&config, "#11/gpt-y", None).expect("供应商短 ID 命中"),
             api_c.id
         );
         assert_eq!(
-            resolve_delegate_model_override_id(&config, "gpt-y").expect("裸模型名唯一命中"),
+            resolve_delegate_model_override_id(&config, "gpt-y", None).expect("裸模型名唯一命中"),
             api_c.id
         );
 
-        let ambiguous = resolve_delegate_model_override_id(&config, "gpt-x").expect_err("同名多义");
-        assert!(ambiguous.contains("多个可用模型"), "{ambiguous}");
-        assert!(ambiguous.contains(&api_a.id), "{ambiguous}");
-        assert!(ambiguous.contains(&api_b.id), "{ambiguous}");
+        let ambiguous = resolve_delegate_model_override_id(&config, "gpt-x", None)
+            .expect_err("同名多义");
+        assert!(ambiguous.contains("匹配到多个模型"), "{ambiguous}");
+        assert!(ambiguous.contains("供应商 #11「供应商甲」/ gpt-x"), "{ambiguous}");
+        assert!(ambiguous.contains("供应商 #12「供应商乙」/ gpt-x"), "{ambiguous}");
         assert!(
-            resolve_delegate_model_override_id(&config, "不存在的模型").is_err(),
+            !ambiguous.contains(&api_a.id),
+            "歧义提示不该要求调用方传 apiConfigId：{ambiguous}"
+        );
+        assert!(
+            resolve_delegate_model_override_id(&config, "不存在的模型", None).is_err(),
             "匹配不到必须报错"
         );
 
         let overridden =
-            apply_delegate_model_override(&config, vec![api_a.id.clone()], Some("gpt-y"))
+            apply_delegate_model_override(&config, vec![api_a.id.clone()], Some("gpt-y"), None)
                 .expect("覆盖应成功");
         assert_eq!(overridden[0], api_c.id, "强制模型必须置顶");
+    }
+
+    /// 歧义候选没有供应商短 ID 时，报错要明说这个缺口（不能只教用 `#短ID`）。
+    #[test]
+    fn delegate_model_override_ambiguous_message_should_note_missing_short_id() {
+        let mut config = AppConfig::default();
+        let mut provider_a = provider_with_models("provider-a", "同名供应商", 1, &["gpt-z"]);
+        provider_a.short_id = None;
+        let mut provider_b = provider_with_models("provider-b", "同名供应商", 2, &["gpt-z"]);
+        provider_b.short_id = None;
+        config.api_providers = vec![provider_a, provider_b];
+        let mut api = ApiConfig::default();
+        api.id = api_endpoint_id("provider-a", "gpt-z", &default_reasoning_effort());
+        api.model = "gpt-z".to_string();
+        config.api_configs = vec![api];
+
+        let ambiguous = resolve_delegate_model_override_id(&config, "gpt-z", None)
+            .expect_err("同名供应商无短 ID 时仍要报歧义");
+        assert!(
+            ambiguous.contains("没有短 ID 的候选"),
+            "应提示候选缺短 ID 的走法：{ambiguous}"
+        );
+    }
+
+    /// 同一模型的多思考档位属于同一模型，不算多义：不传档位落 medium，传了按档位精确匹配，
+    /// 非法档位报错并列可用档位；模型名自带 `/` 时「供应商名/模型名」与裸模型名都能命中。
+    #[test]
+    fn delegate_model_override_should_pick_effort_for_multi_effort_model() {
+        let mut config = AppConfig::default();
+        let model_name = "qwenwork/deepseek-flash";
+        let mut endpoints = Vec::new();
+        for effort in ["none", "low", "medium", "high", "xhigh", "max"] {
+            let mut api = ApiConfig::default();
+            api.id = api_endpoint_id("provider-a", model_name, effort);
+            api.model = model_name.to_string();
+            endpoints.push(api.clone());
+            config.api_configs.push(api);
+        }
+        config.api_providers = vec![provider_with_models(
+            "provider-a",
+            "magpie",
+            5,
+            &[model_name],
+        )];
+        let medium = &endpoints[2];
+        let high = &endpoints[3];
+
+        assert_eq!(
+            resolve_delegate_model_override_id(&config, "magpie/qwenwork/deepseek-flash", None)
+                .expect("供应商名/模型名命中，多档不算多义"),
+            medium.id
+        );
+        assert_eq!(
+            resolve_delegate_model_override_id(&config, "#5/qwenwork/deepseek-flash", None)
+                .expect("供应商短 ID 命中"),
+            medium.id
+        );
+        assert_eq!(
+            resolve_delegate_model_override_id(&config, "qwenwork/deepseek-flash", None)
+                .expect("带斜杠的裸模型名命中"),
+            medium.id
+        );
+        assert_eq!(
+            resolve_delegate_model_override_id(
+                &config,
+                "MAGPIE/QWENWORK/DEEPSEEK-FLASH",
+                Some("HIGH")
+            )
+            .expect("大小写不敏感"),
+            high.id
+        );
+        let bad_effort = resolve_delegate_model_override_id(
+            &config,
+            "magpie/qwenwork/deepseek-flash",
+            Some("ultra"),
+        )
+        .expect_err("非法档位必须报错");
+        assert!(bad_effort.contains("可用档位"), "{bad_effort}");
+        assert!(bad_effort.contains("none / low / medium"), "{bad_effort}");
+        assert_eq!(
+            resolve_delegate_model_override_id(&config, "magpie / qwenwork/deepseek-flash", None)
+                .expect("斜杠两侧带空格也要命中"),
+            medium.id
+        );
+        assert_eq!(
+            resolve_delegate_model_override_id(&config, &medium.id, Some("HIGH"))
+                .expect("apiConfigId 精确命中时按 reasoning_effort 换档"),
+            high.id
+        );
+        assert!(
+            resolve_delegate_model_override_id(&config, &medium.id, Some("ultra")).is_err(),
+            "apiConfigId + 非法档位必须报错"
+        );
     }
 }
            
@@ -398,8 +540,10 @@ struct ValidatedDelegateArgs {
     title: String,
     /// 成品正文，原样落委托记录的 `prompt` 列。
     prompt: String,
-    /// 强制模型入参（apiConfigId / 供应商/模型 / 裸模型名），空白视为未传。
+    /// 强制模型入参（`team_model` 同口径的 `供应商名/模型名`、`#短ID/模型名`、裸模型名，或 apiConfigId），空白视为未传。
     model: Option<String>,
+    /// 思考等级：只在指定了 `model` 时有意义，不传落 `medium`。
+    reasoning_effort: Option<String>,
 }
 
 /// 标题：取正文首个非空行截 32 字，空则「未命名委托」。
@@ -447,12 +591,22 @@ fn validate_delegate_args(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned);
+    let reasoning_effort = args
+        .reasoning_effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    if model.is_none() && reasoning_effort.is_some() {
+        return Err("delegate.reasoning_effort 需要与 model 一起指定".to_string());
+    }
     let title = delegate_title_from_goal(&prompt);
     Ok(ValidatedDelegateArgs {
         mode,
         title,
         prompt,
         model,
+        reasoning_effort,
     })
 }
 
@@ -646,69 +800,176 @@ fn resolve_delegate_target_api_config_ids(
     Ok(vec![resolved])
 }
 
-/// 把强制模型入参解析成端点 id：先按 `apiConfigId` 精确匹配（`resolve_chat_api_config_id`），
-/// 不中再按「供应商/模型」或裸模型名做唯一匹配。
-///
-/// 供应商认 provider id 或供应商名；模型认端点 id 里的模型段或 `api.model`。
-/// 匹配到多个端点（同名模型配在多个供应商、或同一模型多个思考档位）直接报错列出候选，
-/// 让调用方改用 apiConfigId 精确指定，不任选一个。
+/// 把强制模型入参解析成端点 id（与 `team_model` 同一套寻址口径）：
+/// - `apiConfigId` 精确匹配（内部入口与用户侧传的是已经选定的端点 id）——同时给了
+///   `reasoning_effort` 就按该模型换到指定档；
+/// - 否则按 `供应商名/模型名`、`#供应商短ID/模型名` 匹配，也接受裸模型名（唯一命中时）；
+/// - 模型名本身就是身份，同一模型按思考等级展开出的多条端点不算多义：档位由
+///   `reasoning_effort` 指定，不传落 `medium`，非法档位报错并列出可用档位，不静默降档；
+/// - 同名供应商都有该模型时仍不猜，列出候选并要求改用 `#供应商短ID/模型名` 指定。
 fn resolve_delegate_model_override_id(
     config: &AppConfig,
     raw: &str,
+    reasoning_effort: Option<&str>,
 ) -> Result<String, String> {
     let raw = raw.trim();
+    let requested_effort = reasoning_effort
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if raw.is_empty() {
+        return Err("指定模型不能为空".to_string());
+    }
     if let Some(resolved) = resolve_chat_api_config_id(config, raw) {
-        return Ok(resolved);
+        let Some(effort) = requested_effort else {
+            return Ok(resolved);
+        };
+        let Some((provider_id, model_name, _)) = parse_api_endpoint_id(&resolved) else {
+            return Err(format!(
+                "模型「{raw}」不支持按思考等级切换：请不传 reasoning_effort，或改用带思考等级的模型配置"
+            ));
+        };
+        let endpoints = team_model_chat_endpoints(config, provider_id.as_str(), model_name.as_str());
+        let provider_label = team_model_provider_label(config, provider_id.as_str());
+        return delegate_pick_model_endpoint(
+            &endpoints,
+            &provider_label,
+            &model_name,
+            Some(effort),
+        )
+        .map(|api| api.id.clone());
     }
-    let (provider_filter, model_filter) = match raw.split_once('/') {
-        Some((provider, model)) => (Some(provider.trim()), model.trim()),
-        None => (None, raw),
-    };
-    if model_filter.is_empty() {
-        return Err(format!("指定模型不可用或不支持文本对话，model={raw}"));
-    }
-    let mut candidates: Vec<String> = Vec::new();
-    for api in &config.api_configs {
-        if !is_text_chat_api(api) {
-            continue;
-        }
-        let parsed = parse_api_endpoint_id(&api.id);
-        let provider_id = parsed.as_ref().map(|(provider, _, _)| provider.as_str());
-        let model_name = parsed
-            .as_ref()
-            .map(|(_, model, _)| model.as_str())
-            .filter(|model| !model.is_empty())
-            .unwrap_or(api.model.as_str());
-        if !model_name.eq_ignore_ascii_case(model_filter) {
-            continue;
-        }
-        if let Some(provider_filter) = provider_filter {
-            let provider_name = config
-                .api_providers
-                .iter()
-                .find(|provider| provider.id.trim() == provider_id.unwrap_or_default())
-                .map(|provider| provider.name.trim());
-            let provider_matched = provider_id
-                .map(|provider_id| provider_id.eq_ignore_ascii_case(provider_filter))
-                .unwrap_or(false)
-                || provider_name
-                    .map(|name| name.eq_ignore_ascii_case(provider_filter))
-                    .unwrap_or(false);
-            if !provider_matched {
+    // 名字寻址：遍历启用的供应商与模型，按界面同一串字匹配（不认内部 id）。
+    // 入参按第一个 `/` 拆成「供应商 / 模型」两段并各自去空白；模型名自身可含 `/`，
+    // 剩下的整段当模型名。整串也可能就是模型名（裸模型名）。
+    let split_raw = raw
+        .split_once('/')
+        .map(|(provider_part, model_part)| (provider_part.trim(), model_part.trim()));
+    let mut matches: Vec<(&ApiProviderConfig, &ApiModelConfig)> = Vec::new();
+    for provider in config.api_providers.iter().filter(|item| !item.deprecated) {
+        let provider_keys: Vec<String> = [
+            provider.name.trim().to_string(),
+            provider
+                .short_id
+                .map(|number| format!("#{number}"))
+                .unwrap_or_default(),
+            provider
+                .short_id
+                .map(|number| number.to_string())
+                .unwrap_or_default(),
+        ]
+        .into_iter()
+        .filter(|key| !key.is_empty())
+        .collect();
+        for model in provider.models.iter().filter(|item| !item.deprecated) {
+            let model_name = model.model.trim();
+            if model_name.is_empty() {
                 continue;
             }
-        }
-        if !candidates.contains(&api.id) {
-            candidates.push(api.id.clone());
+            let matched = team_model_name_eq(model_name, raw)
+                || split_raw.is_some_and(|(provider_part, model_part)| {
+                    !provider_part.is_empty()
+                        && !model_part.is_empty()
+                        && team_model_name_eq(model_name, model_part)
+                        && provider_keys
+                            .iter()
+                            .any(|key| key.eq_ignore_ascii_case(provider_part))
+                });
+            if matched {
+                matches.push((provider, model));
+            }
         }
     }
-    match candidates.len() {
-        1 => Ok(candidates.remove(0)),
-        0 => Err(format!("指定模型不可用或不支持文本对话，model={raw}")),
-        _ => Err(format!(
-            "指定模型匹配到多个可用模型，model={raw}，请改用 apiConfigId 精确指定：{}",
-            candidates.join("、")
+    match matches.as_slice() {
+        [] => Err(format!(
+            "找不到模型「{raw}」：请按「供应商名/模型名」或「#供应商短ID/模型名」填写，可先调用 team_model(action=list) 按界面显示核对供应商名与模型名"
         )),
+        [(provider, model)] => {
+            let provider_id = provider.id.trim();
+            let model_name = model.model.trim();
+            let endpoints = team_model_chat_endpoints(config, provider_id, model_name);
+            if endpoints.is_empty() {
+                return Err(format!(
+                    "「{}」下的模型「{model_name}」没有可用于聊天的端点，不能作为委托模型",
+                    team_model_provider_label(config, provider_id)
+                ));
+            }
+            delegate_pick_model_endpoint(
+                &endpoints,
+                &team_model_provider_label(config, provider_id),
+                model_name,
+                requested_effort,
+            )
+            .map(|api| api.id.clone())
+        }
+        _ => {
+            let missing_short_id = matches
+                .iter()
+                .any(|(provider, _)| provider.short_id.is_none());
+            let hint = if missing_short_id {
+                "请改用「#供应商短ID/模型名」指定（没有短 ID 的候选可改用完整供应商名/模型名或让用户选择），不任选一条："
+            } else {
+                "请改用「#供应商短ID/模型名」指定，不任选一条："
+            };
+            let mut lines = vec![format!("按「{raw}」匹配到多个模型，{hint}")];
+            for (provider, model) in matches.iter() {
+                let provider_mark = provider
+                    .short_id
+                    .map(|number| format!("#{number}"))
+                    .unwrap_or_else(|| "无短 ID".to_string());
+                lines.push(format!(
+                    "- 供应商 {provider_mark}「{}」/ {}",
+                    provider.name.trim(),
+                    model.model.trim()
+                ));
+            }
+            Err(lines.join("\n"))
+        }
+    }
+}
+
+/// 某个模型的端点里按思考等级挑一条（与 `team_model_pick_endpoint` 同口径）：
+/// - 指定档位：精确匹配（大小写不敏感），匹配不上报错并列出可用档位，不静默降档；
+/// - 不指定：优先 `medium`，没有 medium 档时取第一条。
+fn delegate_pick_model_endpoint(
+    endpoints: &[ApiConfig],
+    provider_label: &str,
+    model_name: &str,
+    requested_effort: Option<&str>,
+) -> Result<ApiConfig, String> {
+    let Some(first) = endpoints.first() else {
+        return Err(format!(
+            "「{provider_label}」下的模型「{model_name}」没有可用于聊天的端点，不能作为委托模型"
+        ));
+    };
+    let effort_of = |api: &ApiConfig| -> Option<String> {
+        team_model_endpoint_parts(&api.id).and_then(|(_, _, effort)| effort)
+    };
+    match requested_effort {
+        Some(requested) => {
+            if let Some(found) = endpoints.iter().find(|api| {
+                effort_of(api).is_some_and(|effort| effort.eq_ignore_ascii_case(requested))
+            }) {
+                return Ok(found.clone());
+            }
+            let available: Vec<String> = endpoints.iter().filter_map(effort_of).collect();
+            let available_text = if available.is_empty() {
+                "该模型没有可选思考等级".to_string()
+            } else {
+                available.join(" / ")
+            };
+            Err(format!(
+                "「{provider_label}」下的模型「{model_name}」没有思考等级「{requested}」，可用档位：{available_text}；请换一个可用档位，或不传 reasoning_effort（默认 medium）"
+            ))
+        }
+        None => {
+            let default_effort = default_reasoning_effort();
+            if let Some(found) = endpoints.iter().find(|api| {
+                effort_of(api).is_some_and(|effort| effort.eq_ignore_ascii_case(&default_effort))
+            }) {
+                return Ok(found.clone());
+            }
+            Ok(first.clone())
+        }
     }
 }
 
@@ -717,11 +978,12 @@ fn apply_delegate_model_override(
     config: &AppConfig,
     mut api_config_ids: Vec<String>,
     model_override: Option<&str>,
+    reasoning_effort: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let Some(raw) = model_override.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(api_config_ids);
     };
-    let resolved = resolve_delegate_model_override_id(config, raw)?;
+    let resolved = resolve_delegate_model_override_id(config, raw, reasoning_effort)?;
     api_config_ids.retain(|id| id != &resolved);
     api_config_ids.insert(0, resolved);
     Ok(api_config_ids)
@@ -1049,6 +1311,7 @@ async fn builtin_delegate(
         &preflight.config,
         resolve_delegate_target_api_config_ids(app_state, &preflight, Some(session_id))?,
         validated.model.as_deref(),
+        validated.reasoning_effort.as_deref(),
     ) {
         Ok(value) => value,
         Err(err) => return Ok(delegate_failed_result(err)),
@@ -1199,6 +1462,7 @@ async fn delegate_execute_sync(
         &preflight.config,
         base_api_config_ids,
         effective_model_override,
+        validated.reasoning_effort.as_deref(),
     ) {
         Ok(value) => value,
         Err(err) => return Ok(delegate_failed_result(err)),

@@ -692,6 +692,7 @@ fn deep_recall_delegate_args(query: &str) -> DelegateToolArgs {
         // 目标由内部代码指定（发起者自己），不经模型选择。
         target_agent: None,
         model: None,
+        reasoning_effort: None,
         prompt,
     }
 }

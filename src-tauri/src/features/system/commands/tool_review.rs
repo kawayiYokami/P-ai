@@ -2620,6 +2620,7 @@ async fn submit_tool_review_code_internal(
             // 目标由内部代码指定（审查者），不经模型选择。
             target_agent: None,
             model: None,
+            reasoning_effort: None,
             prompt: delegate_prompt,
         };
         let session_id = format!("{}::{}", source_agent_id_owned, conversation_id_owned);

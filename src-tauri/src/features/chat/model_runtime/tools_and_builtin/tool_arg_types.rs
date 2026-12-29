@@ -333,10 +333,15 @@ struct DelegateToolArgs {
     /// 内部入口（深度回忆、代码审查）不经模型选择，留空并由调用方用 override 指定目标。
     #[serde(rename = "targetAgent", default)]
     target_agent: Option<String>,
-    /// 强制指定模型：先按 `apiConfigId` 精确匹配，不中再按「供应商/模型」或裸模型名唯一匹配。
+    /// 强制指定模型：与 `team_model` 同一套寻址——`供应商名/模型名` 或 `#供应商短ID/模型名`，
+    /// 也接受裸模型名（唯一命中时）。内部入口与用户侧仍可直接传 `apiConfigId` 精确匹配。
     /// 传了就置顶覆盖目标模型。
     #[serde(default)]
     model: Option<String>,
+    /// 思考等级，只在同时指定了 `model` 时有意义：精确匹配该模型的档位，不传落 `medium`，
+    /// 非法档位报错并列出可用档位，不静默降档。
+    #[serde(default)]
+    reasoning_effort: Option<String>,
     /// 交给子智能体完成的全部内容：要做什么、为什么、已知事实、交付要求与范围边界。
     /// 它看不到这个会话的对话，这里没写的它不知道。
     prompt: String,

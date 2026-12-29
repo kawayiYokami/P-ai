@@ -888,6 +888,7 @@ fn resolve_user_async_delegate_plan(
             app_config,
             delegate_target_chat_api_config_ids(app_config, target_agent),
             input.api_config_id.as_deref(),
+            None,
         )?;
         if api_config_ids.is_empty() {
             return Err(format!("目标智能体没有可用模型，agentId={target_agent_id}"));

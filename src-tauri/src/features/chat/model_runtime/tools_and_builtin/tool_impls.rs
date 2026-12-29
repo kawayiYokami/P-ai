@@ -2281,7 +2281,11 @@ impl RuntimeToolMetadata for BuiltinDelegateTool {
                 },
                 "model": {
                   "type": "string",
-                  "description": "可选，强制指定模型：先按 apiConfigId 精确匹配，不中再按「供应商/模型」或裸模型名唯一匹配，多义直接报错并列出候选，请改用 apiConfigId。传了就置顶覆盖目标模型，wait 与 background 都生效。"
+                  "description": "可选，强制指定模型：与 team_model(action=list) 同一套寻址——传「供应商名/模型名」（界面那串字，模型名自身可含 /），同名供应商时传「#供应商短ID/模型名」；也接受裸模型名（唯一命中时）。同一模型的多思考档位不算多义，档位用 reasoning_effort 指定，不传落 medium。传了就置顶覆盖目标模型，wait 与 background 都生效。"
+                },
+                "reasoning_effort": {
+                  "type": "string",
+                  "description": "可选，思考等级，需要与 model 一起传；支持 none / low / medium / high / xhigh / max（codex 协议为 low / medium / high / xhigh / max）；前后空格忽略，大小写不敏感。不传落 medium；非法档位会报错并列出可用档位，不会静默降档。"
                 },
                 "prompt": {
                   "type": "string",
