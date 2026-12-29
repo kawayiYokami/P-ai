@@ -2414,6 +2414,7 @@
       "recruitFailedGeneric": "招募没有完成，请再试一次",
       "workingOn": "{issue}",
       "finished": "已结束",
+      "model": "模型",
       "state": {
         "busy": "忙碌",
         "idle": "空闲",

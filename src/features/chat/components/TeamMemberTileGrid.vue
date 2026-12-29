@@ -16,9 +16,18 @@
         <HoverTip
           v-for="member in group.members"
           :key="memberId(member)"
-          :text="memberHoverText(member)"
           class="w-full min-w-0"
         >
+        <template #content>
+          <PaiIntelCard
+            :title="memberLabel(member)"
+            :state="memberState(member)"
+            :state-label="memberStateLabel(member)"
+            :facts="memberIntelFacts(member)"
+            :issue="memberIntelIssue(member)"
+            :todos="memberTodos(member)"
+          />
+        </template>
         <div
           data-team-member-row
           class="flex h-full w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-field py-1.5 transition-colors hover:bg-base-300/85 focus-visible:bg-base-300/85 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50 active:scale-[0.99]"
@@ -121,10 +130,12 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import HoverTip from "../../shared/components/HoverTip.vue";
+import PaiIntelCard from "../../shared/components/PaiIntelCard.vue";
 import CollapsibleGroup from "./CollapsibleGroup.vue";
 import { isTeamMemberFinished } from "./team-member-tile";
 import { conversationRuntimeBusy } from "../utils/conversation-item-display";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
+import type { ChatTodoItem } from "../../../types/app";
 import type { TeamMemberActiveIssue, TeamMemberTileItem } from "./team-member-tile";
 
 const props = withDefaults(defineProps<{
@@ -323,26 +334,23 @@ function shortModelName(member: TeamMemberTileItem): string {
   return tail;
 }
 
-/**
- * 悬停详情：只拼当前拿得到的字段——模型、会话自己的待办。
- * 没有的字段不占行，不在这里显示「暂无」。
- */
-function memberHoverText(member: TeamMemberTileItem): string {
-  const lines: string[] = [];
+/** 悬停卡：模型一行（后端没下发就省略） */
+function memberIntelFacts(member: TeamMemberTileItem): { label: string; value: string; mono: boolean }[] {
   const model = shortModelName(member);
-  if (model) lines.push(`模型：${model}`);
+  return model ? [{ label: t("chat.teamMember.model"), value: model, mono: true }] : [];
+}
+
+/** 悬停卡：在办议题一行（编号 + 标题），没有议题就不占行 */
+function memberIntelIssue(member: TeamMemberTileItem): { number: string; title: string } | null {
+  const issue = activeIssue(member);
+  if (!issue) return null;
+  return { number: activeIssueNumber(member), title: workingOnLabel(member) };
+}
+
+/** 悬停卡：该会话自己的待办，空正文的条目不占行 */
+function memberTodos(member: TeamMemberTileItem): ChatTodoItem[] {
   const todos = Array.isArray(member.currentTodos) ? member.currentTodos : [];
-  if (todos.length > 0) {
-    const done = todos.filter((item) => item.status === "completed").length;
-    lines.push(`待办 ${done}/${todos.length}`);
-    for (const item of todos) {
-      const content = String(item.content || "").trim();
-      if (!content) continue;
-      const mark = item.status === "completed" ? "✓" : item.status === "in_progress" ? "…" : "·";
-      lines.push(`${mark} ${content}`);
-    }
-  }
-  return lines.join("\n");
+  return todos.filter((item) => String(item.content || "").trim().length > 0);
 }
 </script>
 

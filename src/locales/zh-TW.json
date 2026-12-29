@@ -2413,6 +2413,7 @@
       "recruitFailedGeneric": "招募沒有完成，請再試一次",
       "workingOn": "{issue}",
       "finished": "已結束",
+      "model": "模型",
       "state": {
         "busy": "忙碌",
         "idle": "空閒",

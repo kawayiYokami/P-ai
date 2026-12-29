@@ -15,34 +15,48 @@
     纯 CSS 伪元素（daisyUI tooltip / data-tip）是锚点的伪元素，
     祖先只要有 overflow: hidden 或滚动容器就会被整块裁剪掉。
     这里与 ConversationPeekCard、PaiDropdown 的 teleport 面板同一套逃逸做法。
+
+    纯文本走 text（带内边距与 pre-line），结构化卡片走 #content 插槽：
+    外框、定位与最大宽度仍归这里，卡片自己只排内部内容。
   -->
   <Teleport to="body">
     <div
-      v-if="visible && text"
+      v-if="visible && hasContent"
       ref="floatingRef"
-      class="pointer-events-none fixed z-[1300] max-w-[min(20rem,calc(100vw-16px))] whitespace-pre-line rounded-lg border border-base-300 bg-base-100 px-2.5 py-1.5 text-left text-xs leading-relaxed text-base-content shadow-lg"
+      class="pointer-events-none fixed z-[1300] rounded-lg border border-base-300 bg-base-100 text-left text-xs leading-relaxed text-base-content shadow-lg"
+      :class="hasRichContent
+        ? 'w-[min(20rem,calc(100vw-16px))]'
+        : 'max-w-[min(20rem,calc(100vw-16px))] whitespace-pre-line px-2.5 py-1.5'"
       :style="floatingStyles"
       role="tooltip"
-    >{{ text }}</div>
+    >
+      <slot v-if="hasRichContent" name="content" />
+      <template v-else>{{ text }}</template>
+    </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, useSlots } from "vue";
 import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/vue";
 import type { Placement } from "@floating-ui/vue";
 
 const props = withDefaults(
   defineProps<{
-    text: string;
+    text?: string;
     delay?: number;
     placement?: "top" | "bottom";
   }>(),
   {
+    text: "",
     delay: 180,
     placement: "top",
   },
 );
+
+const slots = useSlots();
+const hasRichContent = computed(() => Boolean(slots.content));
+const hasContent = computed(() => hasRichContent.value || Boolean(props.text));
 
 const anchorRef = ref<HTMLElement | null>(null);
 const floatingRef = ref<HTMLElement | null>(null);
@@ -65,7 +79,7 @@ function clearShowTimer() {
 }
 
 function scheduleShow() {
-  if (!props.text) return;
+  if (!hasContent.value) return;
   clearShowTimer();
   showTimer = setTimeout(() => {
     showTimer = null;

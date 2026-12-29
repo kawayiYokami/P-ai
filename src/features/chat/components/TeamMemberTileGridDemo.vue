@@ -108,8 +108,25 @@ const avatarUrlMap: Record<string, string> = {
 };
 
 const fullMembers: TeamMemberTileItem[] = [
-  // 第一条带运行态：行尾应当挂一个转圈，用来看调度中的样子
-  { conversationId: "c1", title: "刻晴的会话", teamName: "刻晴", agentId: "keqing", agentName: "刻晴", runtimeState: "assistant_streaming" },
+  // 第一条带运行态与悬停详情：行尾挂转圈，悬停弹出「模型 + 议题 + 待办」情报卡
+  {
+    conversationId: "c1",
+    title: "刻晴的会话",
+    teamName: "刻晴",
+    agentId: "keqing",
+    agentName: "刻晴",
+    runtimeState: "assistant_streaming",
+    memberState: "busy",
+    modelName: "deepseek-flash",
+    activeIssue: { number: 5, title: "修复舌战手牌文字错位", status: "in_progress" },
+    currentTodos: [
+      { content: "定位左侧文字偏移 (-10,-10) 真实根因", status: "in_progress" },
+      { content: "确认点击命中链与熟悉按钮实际矩形", status: "pending" },
+      { content: "定 hook 方案并查可用洞穴", status: "pending" },
+      { content: "编写编译舌战界面缩放 CEA/SCP", status: "pending" },
+      { content: "派 reviewer 审查并整理调试要点汇报", status: "pending" },
+    ],
+  },
   { conversationId: "c2", title: "胡桃的会话", teamName: "胡桃", agentId: "hutao", agentName: "胡桃" },
   { conversationId: "c3", title: "甘雨的会话", teamName: "甘雨", agentId: "ganyu", agentName: "甘雨" },
   // 无头像但有 agentId：验证首字兜底（中文取首字）
@@ -145,7 +162,14 @@ const withIssueMembers: TeamMemberTileItem[] = [
     agentName: "刻晴",
     memberState: "busy",
     runtimeState: "assistant_streaming",
+    modelName: "claude-opus-4.6",
     activeIssue: { number: 3, title: "磁贴徽章口径重做", status: "in_progress" },
+    currentTodos: [
+      { content: "复现长列表卡顿", status: "completed" },
+      { content: "定位虚拟列表重复渲染来源", status: "completed" },
+      { content: "收敛 memo 边界", status: "in_progress" },
+      { content: "补类型检查与回归", status: "pending" },
+    ],
   },
   {
     conversationId: "i2",

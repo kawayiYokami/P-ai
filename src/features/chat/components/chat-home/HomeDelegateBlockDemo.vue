@@ -46,6 +46,10 @@ function delegate(
     status,
     active,
     elapsedMs,
+    requestCount: Math.max(1, Math.round(elapsedMs / 15_000)),
+    toolCallCount: Math.max(1, Math.round(elapsedMs / 25_000)),
+    tokenCount: Math.max(1, elapsedMs) * 4,
+    lastToolName: active ? "exec" : "finish",
     updatedAt,
   } as ConversationDelegateStatusSummary;
 }

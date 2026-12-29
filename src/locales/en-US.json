@@ -2261,6 +2261,7 @@
       "recruitFailedGeneric": "Recruiting did not finish. Please try again.",
       "workingOn": "{issue}",
       "finished": "Finished",
+      "model": "Model",
       "state": {
         "busy": "Busy",
         "idle": "Idle",

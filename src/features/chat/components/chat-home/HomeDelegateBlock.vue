@@ -24,33 +24,44 @@
       scroller-class="pai-home-delegate-scroller h-full"
     >
       <div class="flex min-w-0 flex-col gap-0.5">
-        <button
+        <HoverTip
           v-for="delegate in orderedDelegates"
           :key="delegate.delegateId"
-          type="button"
-          class="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-base-content/5"
-          :title="delegate.title || delegate.delegateId"
-          @click.stop="emit('openDelegate', delegate)"
+          class="w-full min-w-0"
         >
-          <span class="flex size-3 shrink-0 items-center justify-center" aria-hidden="true">
-            <AppLoading
-              v-if="isRunning(delegate)"
-              size="xs"
-              class="shrink-0 text-base-content/60"
+          <template #content>
+            <PaiIntelCard
+              :title="delegateTitle(delegate)"
+              :state="delegateCardState(delegate)"
+              :state-label="delegateCardStateLabel(delegate)"
+              :facts="delegateIntelFacts(delegate)"
             />
-            <AppIcon
-              v-else
-              :name="isFailed(delegate) ? 'circle-alert' : 'check'"
-              class="size-3 text-base-content/40"
-            />
-          </span>
-          <span class="min-w-0 flex-1 truncate text-xs text-base-content/85">
-            {{ delegate.title || delegate.delegateId }}
-          </span>
-          <span class="pai-home-num shrink-0 text-xs tabular-nums text-base-content/50">
-            {{ formatElapsedTimer(delegate.elapsedMs || 0) }}
-          </span>
-        </button>
+          </template>
+          <button
+            type="button"
+            class="flex min-w-0 w-full items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-base-content/5"
+            @click.stop="emit('openDelegate', delegate)"
+          >
+            <span class="flex size-3 shrink-0 items-center justify-center" aria-hidden="true">
+              <AppLoading
+                v-if="isRunning(delegate)"
+                size="xs"
+                class="shrink-0 text-base-content/60"
+              />
+              <AppIcon
+                v-else
+                :name="isFailed(delegate) ? 'circle-alert' : 'check'"
+                class="size-3 text-base-content/40"
+              />
+            </span>
+            <span class="min-w-0 flex-1 truncate text-xs text-base-content/85">
+              {{ delegateTitle(delegate) }}
+            </span>
+            <span class="pai-home-num shrink-0 text-xs tabular-nums text-base-content/50">
+              {{ formatElapsedTimer(delegate.elapsedMs || 0) }}
+            </span>
+          </button>
+        </HoverTip>
       </div>
     </OverlayScrollArea>
     <div v-else class="flex flex-1 items-center justify-center px-2 text-center text-xs text-base-content/50">
@@ -65,7 +76,9 @@ import { useI18n } from "vue-i18n";
 import type { ConversationDelegateStatusSummary } from "../../../../types/app";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import AppLoading from "../../../shared/components/AppLoading.vue";
+import HoverTip from "../../../shared/components/HoverTip.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
+import PaiIntelCard from "../../../shared/components/PaiIntelCard.vue";
 import CardShell from "./CardShell.vue";
 import { formatElapsedTimer } from "./elapsed-format";
 
@@ -104,6 +117,40 @@ function isRunning(delegate: ConversationDelegateStatusSummary): boolean {
 
 function isFailed(delegate: ConversationDelegateStatusSummary): boolean {
   return String(delegate.status || "").trim() === "failed";
+}
+
+function delegateTitle(delegate: ConversationDelegateStatusSummary): string {
+  return delegate.title || delegate.delegateId;
+}
+
+/** 悬停卡状态：与委托行左侧的图标同一套口径 */
+function delegateCardState(delegate: ConversationDelegateStatusSummary): "busy" | "idle" | "error" {
+  if (isRunning(delegate)) return "busy";
+  if (isFailed(delegate)) return "error";
+  return "idle";
+}
+
+function delegateCardStateLabel(delegate: ConversationDelegateStatusSummary): string {
+  const state = delegateCardState(delegate);
+  if (state === "busy") return t("chat.delegateStatus.statusRunning");
+  if (state === "error") return t("chat.delegateStatus.statusFailed");
+  return t("chat.delegateStatus.statusCompleted");
+}
+
+/** 悬停卡字段：委托没有模型与待办，只列它自己拿得到的进度信息 */
+function delegateIntelFacts(delegate: ConversationDelegateStatusSummary): { value: string }[] {
+  const facts: { value: string }[] = [];
+  if (Number(delegate.elapsedMs) > 0) {
+    facts.push({ value: t("chat.delegateStatus.elapsed", { elapsed: formatElapsedTimer(delegate.elapsedMs) }) });
+  }
+  if (Number(delegate.requestCount) > 0) {
+    facts.push({ value: t("chat.delegateStatus.steps", { count: delegate.requestCount }) });
+  }
+  const lastTool = String(delegate.lastToolName || "").trim();
+  if (lastTool) {
+    facts.push({ value: t("chat.delegateStatus.lastTool", { name: lastTool }) });
+  }
+  return facts;
 }
 
 function timestampMs(value: unknown) {
