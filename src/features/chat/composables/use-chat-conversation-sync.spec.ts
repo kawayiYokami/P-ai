@@ -107,6 +107,33 @@ describe("applyConversationOverviewItemUpdated", () => {
     expect(bindings.unarchivedConversations.value).toBe(before);
   });
 
+  it("仅工作区变化（改项目）时必须替换列表项，侧边栏才会换到新项目分组", () => {
+    const bindings = createBindings();
+    bindings.unarchivedConversations.value = [
+      {
+        ...overviewItem("a", "2026-08-09T11:00:00"),
+        workspaceLabel: "proj-a",
+        workspaceRootPath: "E:/github/proj-a",
+      },
+    ];
+    const { applyConversationOverviewItemUpdated } = useChatConversationSync(bindings);
+    const before = bindings.unarchivedConversations.value;
+
+    applyConversationOverviewItemUpdated({
+      conversation: {
+        ...overviewItem("a", "2026-08-09T11:00:00"),
+        workspaceLabel: "proj-b",
+        workspaceRootPath: "E:/github/proj-b",
+      },
+    });
+
+    expect(bindings.unarchivedConversations.value).not.toBe(before);
+    expect(bindings.unarchivedConversations.value[0]).toMatchObject({
+      workspaceLabel: "proj-b",
+      workspaceRootPath: "E:/github/proj-b",
+    });
+  });
+
   it("仅 agentId 变化（草稿切换人格）时必须替换列表项", () => {
     const bindings = createBindings();
     bindings.unarchivedConversations.value = [

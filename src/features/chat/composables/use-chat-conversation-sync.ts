@@ -635,6 +635,10 @@ export function useChatConversationSync(bindings: Record<string, any>) {
         item.externalThinkingLevel ?? null,
         !!item.externalBindingPresent,
       ]),
+      // 改项目只改工作区字段，不带动 updatedAt；
+      // 漏判会让侧边栏里这条会话继续挂在旧项目分组下
+      String(item.workspaceLabel || "").trim(),
+      String(item.workspaceRootPath || "").trim(),
     ].join("|");
   }
 
