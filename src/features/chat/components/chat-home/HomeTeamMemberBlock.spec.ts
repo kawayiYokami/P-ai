@@ -44,7 +44,7 @@ function errored(id: string, name: string): TeamMemberTileItem {
 
 describe("HomeTeamMemberBlock", () => {
   it("卡面由 CardShell 提供，不再自己复制一份卡片样式", async () => {
-    const html = await renderBlock([]);
+    const html = await renderBlock([busy("m1", "李工")]);
     expect(html).toContain("pai-home-team-block");
     // 卡面必须是 CardShell 的 .pai-home-card：自己画一份就会跟邻居不同色
     expect(html).toContain("pai-home-card");
@@ -81,14 +81,17 @@ describe("HomeTeamMemberBlock", () => {
   it("只有在已结束队员时按空态处理，不渲染滚动区", async () => {
     const html = await renderBlock([idle("m1", "空闲的")]);
     expect(html).not.toContain("pai-home-team-scroller");
-    expect(html).toContain("队伍里还没有队员");
+    expect(html).not.toContain("空闲的");
+    // 空态是一张可点的单格卡（点开队伍管理），不是列表壳
+    expect(html).toContain("pai-home-card--interactive");
   });
 
-  it("队伍为空时才显示空文案", async () => {
+  it("队伍为空时走可点的空态卡，不渲染滚动区", async () => {
     const html = await renderBlock([]);
-    expect(html).toContain("pai-home-team-block");
-    expect(html).toContain("队伍里还没有队员");
+    expect(html).toContain("pai-home-card--interactive");
+    expect(html).toContain(">队伍<");
     expect(html).not.toContain("pai-home-team-scroller");
+    expect(html).not.toContain("pai-home-team-block");
   });
 
   it("滚动区带全局底部渐隐类，长度走 --pai-fade-size", async () => {

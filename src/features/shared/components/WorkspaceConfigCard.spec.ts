@@ -52,8 +52,15 @@ function mountCard(mainPath: string, availableWorkspaces: Array<{ id: string; na
   return app;
 }
 
+/** 新建工作树子弹窗的 `<dialog>` 常驻 DOM（关闭态也在），按钮查找要把它排除掉。 */
+function cardButton(text: string): HTMLButtonElement | undefined {
+  return Array.from(document.body.querySelectorAll<HTMLButtonElement>("button")).find(
+    (item) => !item.closest("dialog") && item.textContent?.trim() === text,
+  );
+}
+
 function clickButton(text: string) {
-  const button = Array.from(document.body.querySelectorAll("button")).find((item) => item.textContent?.trim() === text);
+  const button = cardButton(text);
   expect(button).toBeTruthy();
   button!.click();
 }
@@ -135,7 +142,7 @@ describe("WorkspaceConfigCard", () => {
     submitProject();
     await settle();
     expect(createProjectMock).toHaveBeenCalledTimes(1);
-    expect(Array.from(document.body.querySelectorAll("button")).find((button) => button.textContent?.trim() === "取消")?.disabled).toBe(true);
+    expect(cardButton("取消")?.disabled).toBe(true);
     resolve({ path: "/assistant/projects/demo", name: "demo" });
     await settle();
     app.unmount();

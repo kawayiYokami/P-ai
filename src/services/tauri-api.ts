@@ -1451,6 +1451,17 @@ export function openTransportStorageUsageItemDirectory(itemId: string): Promise<
   });
 }
 
+/** 目录选择器内新建子目录：原生命令只能在适配器里出现，业务组件只调这个包装。 */
+export function createTransportWorkspaceDirectory(
+  parentPath: string,
+  name: string,
+): Promise<{ path?: string; name?: string }> {
+  return invokeRequiredNativeTransport("目录新建", "workspace.directory.create", {
+    parentPath: String(parentPath || ""),
+    name: String(name || ""),
+  });
+}
+
 export function resetTransportChatShellWorkspace(workspacePath: string): Promise<string> {
   return invokeRequiredNativeTransport<string>("本机会话工作区重置", "reset_chat_shell_workspace", {
     input: { workspacePath: String(workspacePath || "").trim() },
@@ -1993,6 +2004,7 @@ const WEB_BRIDGE_NATIVE_ONLY_COMMANDS = new Set([
   "dismiss_portable_pending_manual_replace",
   "retry_portable_pending_manual_replace",
   "open_portable_pending_dir",
+  "browser_unsubscribe_state",
   "bind_active_chat_view_stream",
   "probe_active_chat_view_stream",
   "unbind_active_chat_view_stream",

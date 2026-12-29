@@ -99,6 +99,8 @@ async function openDropdown(trigger: HTMLElement | null) {
   if (!trigger) throw new Error("dropdown trigger not found");
   trigger.click();
   await nextTick();
+  // Reka 的 Popover 走 Portal + 延迟测量，happy-dom 下要多等一个宏任务才能看到面板。
+  await new Promise((resolve) => setTimeout(resolve, 0));
   await nextTick();
 }
 

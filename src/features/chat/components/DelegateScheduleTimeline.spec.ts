@@ -89,7 +89,7 @@ describe("DelegateScheduleTimeline", () => {
 
     // 1. 顶部信息
     expect(html).toContain("已完成");
-    expect(html).toContain("14 步");
+    expect(html).toContain(i18n.global.t("chat.delegateStatus.steps", { count: 14 }));
     expect(html).toContain("workbuddy/deepseek-v4.1-flash");
 
     // 2. 思考与工具

@@ -62,10 +62,18 @@ describe("useConfigCore", () => {
     expect(config.apiProviders[0].apiKeys).toEqual(["legacy-key"]);
     expect(config.apiProviders[0].models).toHaveLength(1);
     expect(config.apiProviders[0].models[0].model).toBe("gpt-4.1");
-    expect(config.apiConfigs).toHaveLength(1);
-    // 端点 id 口径：供应商::模型名::思考等级（模型名即身份，等级进引用）
-    expect(config.apiConfigs[0].id).toBe("api-provider-legacy-1::gpt-4.1::medium");
-    expect(config.apiConfigs[0].name).toBe("Legacy OpenAI/gpt-4.1 · 中");
+    expect(config.apiConfigs).toHaveLength(6);
+    // 端点 id 口径：供应商::模型名::思考等级（模型名即身份，等级进引用）；
+    // 文本协议按全量六档展开，模型不再绑定单个等级
+    expect(config.apiConfigs.map((item) => item.id)).toEqual([
+      "api-provider-legacy-1::gpt-4.1::none",
+      "api-provider-legacy-1::gpt-4.1::low",
+      "api-provider-legacy-1::gpt-4.1::medium",
+      "api-provider-legacy-1::gpt-4.1::high",
+      "api-provider-legacy-1::gpt-4.1::xhigh",
+      "api-provider-legacy-1::gpt-4.1::max",
+    ]);
+    expect(config.apiConfigs[2].name).toBe("Legacy OpenAI/gpt-4.1 · 中");
   });
 
   it("expands one provider into independent endpoint configs per model", () => {
@@ -120,12 +128,32 @@ describe("useConfigCore", () => {
     normalizeApiBindingsLocal();
 
     expect(config.apiConfigs.map((item) => item.id)).toEqual([
+      "provider-openai::gpt-4.1::none",
+      "provider-openai::gpt-4.1::low",
       "provider-openai::gpt-4.1::medium",
+      "provider-openai::gpt-4.1::high",
+      "provider-openai::gpt-4.1::xhigh",
+      "provider-openai::gpt-4.1::max",
+      "provider-openai::gpt-4.1-mini::none",
+      "provider-openai::gpt-4.1-mini::low",
       "provider-openai::gpt-4.1-mini::medium",
+      "provider-openai::gpt-4.1-mini::high",
+      "provider-openai::gpt-4.1-mini::xhigh",
+      "provider-openai::gpt-4.1-mini::max",
     ]);
     expect(config.apiConfigs.map((item) => item.name)).toEqual([
+      "OpenAI Main/gpt-4.1 · 不思考",
+      "OpenAI Main/gpt-4.1 · 低",
       "OpenAI Main/gpt-4.1 · 中",
+      "OpenAI Main/gpt-4.1 · 高",
+      "OpenAI Main/gpt-4.1 · 极高",
+      "OpenAI Main/gpt-4.1 · 最大",
+      "OpenAI Main/gpt-4.1-mini · 不思考",
+      "OpenAI Main/gpt-4.1-mini · 低",
       "OpenAI Main/gpt-4.1-mini · 中",
+      "OpenAI Main/gpt-4.1-mini · 高",
+      "OpenAI Main/gpt-4.1-mini · 极高",
+      "OpenAI Main/gpt-4.1-mini · 最大",
     ]);
     expect(config.apiConfigs[0].apiKey).toBe("key-1");
     // 归一化只重建 apiConfigs，不得改写 selectedApiConfigId。

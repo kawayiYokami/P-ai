@@ -143,7 +143,10 @@ describe("分组右键链路（data 键 → 分组）", () => {
     // 换渠道与返回列表都要把 tab 复位，接线断了会停在上一次的面上
     expect(remoteImTabSource).toContain("watch(selectedChannelId, () => {");
     expect(remoteImTabSource).toContain("resetDetailTab();");
-    // 分组卡里有未 teleport 的内联下拉，卡片不能裁边
-    expect(remoteImTabSource).toContain("overflow-visible");
+    // 分组卡里有未 teleport 的内联下拉，卡片根节点不能裁边
+    const groupCardStart = remoteImTabSource.indexOf('v-for="section in contactListSections"');
+    expect(groupCardStart).toBeGreaterThanOrEqual(0);
+    const groupCardTag = remoteImTabSource.slice(groupCardStart, remoteImTabSource.indexOf(">", groupCardStart));
+    expect(groupCardTag).not.toContain("overflow-hidden");
   });
 });

@@ -41,6 +41,8 @@ const capabilityConsumerPaths = new Set([
   resolve(sourceRoot, "features", "file-reader", "components", "FileReaderPanel.vue"),
   resolve(sourceRoot, "features", "file-reader", "composables", "use-directory-open-targets.ts"),
   resolve(sourceRoot, "features", "shared", "components", "FileLinkContextMenu.vue"),
+  resolve(sourceRoot, "features", "shared", "components", "PaiDirectoryPicker.vue"),
+  resolve(sourceRoot, "features", "shared", "components", "WorkspaceConfigCard.vue"),
   resolve(sourceRoot, "features", "shell", "components", "AppWindowHeader.vue"),
 ]);
 
@@ -130,12 +132,12 @@ describe("统一传输边界", () => {
       expect(text).not.toMatch(/["']export_memories["']/);
     }
 
-    const storageSource = readFileSync(
-      resolve(sourceRoot, "features", "config", "views", "config-tabs", "StorageTab.vue"),
+    const migrationSource = readFileSync(
+      resolve(sourceRoot, "features", "config", "views", "config-tabs", "PaiImportExportTab.vue"),
       "utf8",
     );
-    expect(storageSource).toContain("pickTransportConfigMigrationPackage");
-    expect(storageSource).not.toMatch(/FileReader|downloadBase64File|packageBytesBase64|openTransportFileDialog/);
+    expect(migrationSource).toContain("pickTransportConfigMigrationPackage");
+    expect(migrationSource).not.toMatch(/FileReader|downloadBase64File|packageBytesBase64|openTransportFileDialog/);
   });
 
   it("业务源码不得重新创建通信桥或探测运行平台", () => {

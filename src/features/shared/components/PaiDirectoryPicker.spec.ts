@@ -15,6 +15,8 @@ vi.mock("../../../services/tauri-api", () => ({
   getTransportCapabilities: () => capabilities,
   isDesktopTauriHost: () => false,
   openTransportFileDialog: vi.fn(),
+  createTransportWorkspaceDirectory: (parentPath: string, name: string) =>
+    invokeMock("workspace.directory.create", { parentPath, name }),
 }));
 
 const settle = async () => {

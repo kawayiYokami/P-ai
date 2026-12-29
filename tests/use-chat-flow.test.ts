@@ -301,6 +301,7 @@ describe("useChatFlow stream isolation", () => {
       setChatError: () => {},
       activeChatApiConfigId: ref("api-1"),
       assistantAgentId: ref("agent-1"),
+      currentConversationId: ref("conversation-1"),
       chatting,
       trimming,
       compactingConversation: ref(false),
@@ -357,7 +358,11 @@ describe("useChatFlow stream isolation", () => {
     expect(chatting.value).toBe(false);
 
     await runtime.refreshConversationHistory();
-    expect(allMessages.value).toEqual(oldHistory);
+    // 历史快照里的旧消息原样保留；发送已投影的乐观用户消息与排队助理气泡另算，
+    // 但助理气泡不得被旧历史里的 A_old 灌进去。
+    expect(allMessages.value.filter((message) => ["u-old", "a-old"].includes(String(message.id)))).toEqual(oldHistory);
+    const preDeltaDraft = allMessages.value.find((message) => String(message.id || "").startsWith("stream-assistant-"));
+    expect(assistantTextFromStreamBlocks(preDeltaDraft?.contentBlocks || [])).toBe("");
 
     expect(capturedChannel).not.toBeNull();
     capturedChannel!.emit({ kind: "history_flushed", message: "{\"conversationId\":\"conversation-1\",\"messageCount\":1,\"activateAssistant\":true}" });
@@ -1885,7 +1890,7 @@ describe("useChatRuntime force archive conversation sync", () => {
     hoisted.invokeTauriMock.mockReset();
   });
 
-  it("updates current conversation id from trim_current_conversation before reload messages", async () => {
+  it("归档当前会话后交给替代会话切换，不再重载已归档会话消息", async () => {
     const statusList: string[] = [];
     const errorList: string[] = [];
     const currentConversationId = ref("conv-old");
@@ -1896,6 +1901,7 @@ describe("useChatRuntime force archive conversation sync", () => {
       if (command === "conversation.archive") {
         return {
           success: true,
+          activeConversationId: "conv-new",
         };
       }
       if (command === "conversation.foregroundLightSnapshot") {
@@ -1913,6 +1919,10 @@ describe("useChatRuntime force archive conversation sync", () => {
       throw new Error(`unexpected invoke command: ${command}`);
     });
 
+    const switchUnarchivedConversation = vi.fn(async (conversationId: string) => {
+      currentConversationId.value = conversationId;
+    });
+
     const runtime = useChatRuntime({
       t: (key) => key,
       setStatus: (text) => statusList.push(text),
@@ -1926,6 +1936,7 @@ describe("useChatRuntime force archive conversation sync", () => {
       compactingConversation: ref(false),
       allMessages,
       visibleMessageBlockCount: visibleTurnCount,
+      switchUnarchivedConversation,
       perfNow: () => Date.now(),
       perfLog: () => {},
       perfDebug: false,
@@ -1933,12 +1944,9 @@ describe("useChatRuntime force archive conversation sync", () => {
 
     await runtime.trimNow();
 
-    expect(currentConversationId.value).toBe("conv-old");
-    expect(allMessages.value).toHaveLength(1);
-    expect(allMessages.value[0].parts?.[0]).toEqual({
-      type: "text",
-      text: "conversation:conv-old",
-    });
+    expect(switchUnarchivedConversation).toHaveBeenCalledWith("conv-new");
+    expect(currentConversationId.value).toBe("conv-new");
+    expect(allMessages.value).toHaveLength(0);
     expect(errorList).toEqual([]);
     expect(statusList.length).toBeGreaterThan(0);
   });

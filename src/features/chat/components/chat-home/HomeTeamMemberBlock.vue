@@ -39,9 +39,6 @@
         @select-member="emit('selectMember', $event)"
       />
     </OverlayScrollArea>
-    <div v-else class="flex flex-1 items-center justify-center px-2 text-center text-xs text-base-content/50">
-      {{ t("chat.teamMember.empty") }}
-    </div>
   </CardShell>
 </template>
 

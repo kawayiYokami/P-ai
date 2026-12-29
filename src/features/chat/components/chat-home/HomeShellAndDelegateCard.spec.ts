@@ -85,7 +85,8 @@ describe("HomeShellCard", () => {
 });
 
 describe("HomeDelegateBlock", () => {
-  const baseTime = Date.parse("2026-12-19T10:00:00.000Z");
+  // 最近 24 小时窗口按当前时间过滤，固定日期会随时间推移落到窗外
+  const baseTime = Date.now() - 60_000;
 
   it("全部运行中的委托都列在同一张卡里，不显示头像，标题行给运行中与已完成计数", async () => {
     const html = await renderComponent(HomeDelegateBlock, {
@@ -137,7 +138,7 @@ describe("HomeDelegateBlock", () => {
   it("没有委托时计数区不显示，只留空态文案", async () => {
     const html = await renderComponent(HomeDelegateBlock, { delegates: [] });
 
-    expect(html).toContain("暂无进行中的内容");
+    expect(html).toContain("最近 24 小时无委托记录");
     expect(html).not.toContain("运行中");
     expect(html).not.toContain("已完成");
   });

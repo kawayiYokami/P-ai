@@ -54,6 +54,8 @@ function mountMenu(props: Record<string, unknown> = {}) {
       if (!trigger) throw new Error("招募触发按钮不存在");
       trigger.click();
       await nextTick();
+      // Reka 的 Popover 走 Portal + 延迟测量，happy-dom 下要多等一个宏任务才能看到面板。
+      await new Promise((resolve) => setTimeout(resolve, 0));
       await nextTick();
     },
     unmount: () => {

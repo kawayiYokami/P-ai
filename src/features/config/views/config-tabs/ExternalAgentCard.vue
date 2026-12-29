@@ -64,7 +64,7 @@
           data-update-command
         >
           <span>{{ t("config.persona.external.updateViaPrefix") }}</span>
-          <code class="mx-1 rounded bg-base-200 px-1.5 py-0.5 font-mono text-[11px] text-base-content/70">{{ upgradeViaCommand }}</code>
+          <code class="mx-1 rounded bg-base-200 px-1.5 py-0.5 font-mono text-xs text-base-content/70">{{ upgradeViaCommand }}</code>
           <span>{{ t("config.persona.external.updateViaSuffix") }}</span>
         </p>
         <p v-if="unsupportedText" class="text-xs leading-relaxed text-base-content/45" data-update-unsupported>{{ unsupportedText }}</p>

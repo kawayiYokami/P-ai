@@ -196,7 +196,7 @@ import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka
 import AppIcon from "./AppIcon.vue";
 import BreadcrumbAddressBar from "./BreadcrumbAddressBar.vue";
 import OverlayScrollArea from "./OverlayScrollArea.vue";
-import { getTransportCapabilities, invokeTauri, openTransportFileDialog } from "../../../services/tauri-api";
+import { createTransportWorkspaceDirectory, getTransportCapabilities, invokeTauri, openTransportFileDialog } from "../../../services/tauri-api";
 import { useTeleportTheme } from "../../../themes/use-teleport-theme";
 
 type DirectoryItem = {
@@ -339,10 +339,7 @@ async function confirmNewFolder() {
   creatingFolder.value = true;
   newFolderError.value = "";
   try {
-    const payload = await invokeTauri<{ path?: string; name?: string }>("workspace.directory.create", {
-      parentPath: currentPath.value,
-      name,
-    });
+    const payload = await createTransportWorkspaceDirectory(currentPath.value, name);
     const createdPath = String(payload?.path || "").trim();
     showNewFolder.value = false;
     newFolderName.value = "";

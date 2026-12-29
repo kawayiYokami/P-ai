@@ -474,7 +474,7 @@
           </template>
           <template #default="{ close }">
             <!-- 一级菜单：独立一张小卡，顶部是本人身份，下面才是入口 -->
-            <div class="w-[224px] shrink-0 rounded-box border border-base-300 bg-base-100 p-1 text-[13px] shadow-xl">
+            <div class="w-[224px] shrink-0 rounded-box border border-base-300 bg-base-100 p-1 text-sm shadow-xl">
               <div class="flex items-center gap-2.5 px-1.5 py-1.5">
                 <img
                   v-if="props.userAvatarUrl"
@@ -520,7 +520,7 @@
               >
                 <AppIcon name="gantt-chart" class="h-4 w-4 shrink-0 text-base-content/60" />
                 <span class="shrink-0">{{ t("config.tabs.welcome") }}</span>
-                <span class="min-w-0 flex-1 truncate text-right text-[11px] tabular-nums text-base-content/45">{{ settingsMenuTodayUsageLabel }}</span>
+                <span class="min-w-0 flex-1 truncate text-right text-xs tabular-nums text-base-content/45">{{ settingsMenuTodayUsageLabel }}</span>
               </button>
               <button
                 type="button"
@@ -530,7 +530,7 @@
               >
                 <AppIcon name="refresh-cw" class="h-4 w-4 shrink-0 text-base-content/60" />
                 <span class="shrink-0">{{ t("about.checkUpdate") }}</span>
-                <span class="min-w-0 flex-1 truncate text-right text-[11px] tabular-nums text-base-content/45">{{ settingsMenuVersionLabel }}</span>
+                <span class="min-w-0 flex-1 truncate text-right text-xs tabular-nums text-base-content/45">{{ settingsMenuVersionLabel }}</span>
               </button>
             </div>
 
@@ -538,13 +538,13 @@
             <Transition name="settings-appearance-pop">
             <div
               v-if="settingsMenuAppearanceOpen"
-              class="settings-menu-appearance-panel absolute bottom-0 left-[calc(100%+0.5rem)] flex w-[300px] min-w-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-[13px] shadow-xl"
+              class="settings-menu-appearance-panel absolute bottom-0 left-[calc(100%+0.5rem)] flex w-[300px] min-w-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-sm shadow-xl"
               data-settings-menu-appearance-panel
             >
               <OverlayScrollArea
                 scroller-class="max-h-[min(26rem,calc(var(--reka-popover-content-available-height,_32rem)_-_5rem))] p-1"
               >
-                <div class="px-2 pb-0.5 pt-1.5 text-[11px] text-base-content/50">{{ t("appearance.chatBubble") }}</div>
+                <div class="px-2 pb-0.5 pt-1.5 text-xs text-base-content/50">{{ t("appearance.chatBubble") }}</div>
                 <label class="flex h-8 cursor-pointer items-center justify-between gap-3 rounded-lg px-2 hover:bg-base-200">
                   <span>{{ t("appearance.chatBubbleBackground") }}</span>
                   <input
@@ -564,7 +564,7 @@
                   />
                 </label>
                 <div class="flex flex-col items-stretch gap-1 rounded-lg px-2 py-1">
-                  <span class="text-[11px] text-base-content/50">{{ t("appearance.webviewZoom") }}</span>
+                  <span class="text-xs text-base-content/50">{{ t("appearance.webviewZoom") }}</span>
                   <PaiSegmentedControl
                     :model-value="webviewZoomPercent"
                     :options="webviewZoomOptions"
@@ -575,7 +575,7 @@
                   />
                 </div>
                 <div class="flex flex-col items-stretch gap-1 rounded-lg px-2 py-1">
-                  <span class="text-[11px] text-base-content/50">{{ t("appearance.chatBubbleMarkdownLayout") }}</span>
+                  <span class="text-xs text-base-content/50">{{ t("appearance.chatBubbleMarkdownLayout") }}</span>
                   <PaiSegmentedControl
                     :model-value="markdownLayout"
                     :options="markdownLayoutOptions"
@@ -585,7 +585,7 @@
                     @change="setChatMarkdownLayout"
                   />
                 </div>
-                <div class="px-2 pb-0.5 pt-1.5 text-[11px] text-base-content/50">{{ t("appearance.inputPanel") }}</div>
+                <div class="px-2 pb-0.5 pt-1.5 text-xs text-base-content/50">{{ t("appearance.inputPanel") }}</div>
                 <label class="flex h-8 cursor-pointer items-center justify-between gap-3 rounded-lg px-2 hover:bg-base-200">
                   <span>{{ t("appearance.inputPanelIdeBridgeFileTags") }}</span>
                   <input
@@ -595,7 +595,7 @@
                     @change="setIdeBridgeFileTagsEnabled(($event.target as HTMLInputElement).checked)"
                   />
                 </label>
-                <div class="px-2 pb-0.5 pt-1.5 text-[11px] text-base-content/50">{{ t("appearance.fileReader") }}</div>
+                <div class="px-2 pb-0.5 pt-1.5 text-xs text-base-content/50">{{ t("appearance.fileReader") }}</div>
                 <label class="flex h-8 cursor-pointer items-center justify-between gap-3 rounded-lg px-2 hover:bg-base-200">
                   <span>{{ t("appearance.fileReaderLineWrap") }}</span>
                   <input

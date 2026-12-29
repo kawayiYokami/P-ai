@@ -2,8 +2,8 @@
   <div class="flex w-[19.5rem] max-w-full flex-col gap-2 px-3.5 py-3">
     <div class="flex items-center gap-2">
       <span class="size-[7px] shrink-0 rounded-full" :class="stateDotClass" aria-hidden="true"></span>
-      <span class="min-w-0 flex-1 truncate text-[13px] font-semibold">{{ title }}</span>
-      <span v-if="stateLabel" class="shrink-0 text-[11px] text-base-content/60">{{ stateLabel }}</span>
+      <span class="min-w-0 flex-1 truncate text-sm font-semibold">{{ title }}</span>
+      <span v-if="stateLabel" class="shrink-0 text-xs text-base-content/60">{{ stateLabel }}</span>
     </div>
 
     <div
@@ -14,7 +14,7 @@
       <span v-if="fact.label" class="shrink-0 text-base-content/40">{{ fact.label }}</span>
       <span
         class="min-w-0 break-all text-base-content/60"
-        :class="{ 'font-mono text-[11.5px]': fact.mono }"
+        :class="{ 'font-mono text-xs': fact.mono }"
       >{{ fact.value }}</span>
     </div>
 

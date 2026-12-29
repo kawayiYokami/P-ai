@@ -278,7 +278,7 @@
                   >
                     {{ section.name }}
                   </button>
-                  <span class="inline-flex h-5 items-center rounded-full bg-base-content/8 px-2 text-[11px] font-medium tabular-nums text-base-content/65">
+                  <span class="inline-flex h-5 items-center rounded-full bg-base-content/8 px-2 text-xs font-medium tabular-nums text-base-content/65">
                     {{ section.items.length }}
                   </span>
                 </div>
@@ -421,7 +421,7 @@
                     <div class="mt-1.5 flex flex-wrap items-center gap-1.5 whitespace-nowrap text-xs" @click.stop>
                       <button
                         type="button"
-                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-xs font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
                         :title="contactActivationHintText(item)"
                         :disabled="isContactOperationBusy(item.id)"
                         @click.stop="openContactPillMenu($event, item, 'activation')"
@@ -431,7 +431,7 @@
                       </button>
                       <span
                         v-if="contactKeywordModeMissingKeywords(item)"
-                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-2 text-[11px] font-medium text-warning"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-2 text-xs font-medium text-warning"
                         :title="t('config.remoteIm.keywordMissingHint')"
                       >
                         <AppIcon name="alert-triangle" class="h-3 w-3" />
@@ -439,7 +439,7 @@
                       </span>
                       <button
                         type="button"
-                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-xs font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
                         :title="processingModeHintText(item)"
                         :disabled="isContactOperationBusy(item.id)"
                         @click.stop="openContactPillMenu($event, item, 'processing')"
@@ -450,7 +450,7 @@
                       <button
                         v-if="!isPrivateContact(item)"
                         type="button"
-                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-xs font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
                         :title="contactResponseStrategyHintText(item)"
                         :disabled="isContactOperationBusy(item.id)"
                         @click.stop="openContactPillMenu($event, item, 'response')"
@@ -460,7 +460,7 @@
                       </button>
                       <button
                         type="button"
-                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-xs font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
                         :title="t('config.remoteIm.allowSendFiles')"
                         :disabled="isContactOperationBusy(item.id)"
                         @click.stop="openContactPillMenu($event, item, 'files')"
@@ -470,7 +470,7 @@
                       </button>
                       <button
                         type="button"
-                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-xs font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
                         :title="t('config.remoteIm.moveToGroup')"
                         :disabled="isContactOperationBusy(item.id)"
                         @click.stop="openContactPillMenu($event, item, 'group')"

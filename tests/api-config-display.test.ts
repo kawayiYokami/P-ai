@@ -4,15 +4,15 @@ import { sortReasoningEffortValues } from "../src/features/config/utils/api-conf
 
 describe("sortReasoningEffortValues", () => {
   it("keeps legal efforts in fixed order regardless of input order or checked-first bias", () => {
+    // default 已废弃（读作 medium），minimal 不再受支持（按未知值排到合法档位之后）
     expect(sortReasoningEffortValues(["high", "default", "max", "low", "medium", "xhigh", "none", "minimal"])).toEqual([
-      "default",
       "none",
-      "minimal",
       "low",
       "medium",
       "high",
       "xhigh",
       "max",
+      "minimal",
     ]);
   });
 
@@ -28,20 +28,19 @@ describe("sortReasoningEffortValues", () => {
       "medium",
       "xhigh",
     ])).toEqual([
-      "default",
       "none",
-      "minimal",
       "low",
       "medium",
       "high",
       "xhigh",
       "max",
+      "minimal",
     ]);
   });
 
   it("places unknown efforts after legal ones and keeps relative order by locale", () => {
     expect(sortReasoningEffortValues(["legacy-b", "high", "legacy-a", "default"])).toEqual([
-      "default",
+      "medium",
       "high",
       "legacy-a",
       "legacy-b",

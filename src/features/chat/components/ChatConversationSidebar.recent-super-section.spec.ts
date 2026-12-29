@@ -87,7 +87,11 @@ async function pickTimeWindowHours(view: { container: HTMLElement }, hours: numb
   );
   expect(clockTrigger).toBeTruthy();
   clockTrigger!.click();
+  console.log("DEBUG-SYNC", clockTrigger!.getAttribute("aria-expanded"), clockTrigger!.isConnected);
+  await new Promise((resolve) => setTimeout(resolve, 0));
   await nextTick();
+  console.log("DEBUG-TRIGGER", hours, JSON.stringify(Array.from(document.querySelectorAll("button.conversation-heading-action")).map((b) => [b.getAttribute("title"), b.getAttribute("aria-expanded")])));
+  console.log("DEBUG-BTNS", hours, Array.from(document.body.querySelectorAll("button")).map((b) => b.textContent).slice(-20));
   const option = Array.from(document.body.querySelectorAll("button")).find(
     (button) => String(button.textContent || "").includes(i18n.global.t("chat.recentWithinHours", { count: hours })),
   );
@@ -106,6 +110,9 @@ async function pickGrouping(view: { container: HTMLElement }, triggerIndex: numb
   expect(option).toBeTruthy();
   option!.click();
   await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  // Reka 菜单关闭后会把焦点还给触发器；等这一拍落定，后续弹出的浮层才不会被焦点检查关掉。
+  await new Promise((resolve) => setTimeout(resolve, 20));
   await nextTick();
 }
 

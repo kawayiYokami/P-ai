@@ -63,6 +63,8 @@ function mountToolbar(props: Record<string, unknown> = {}) {
       if (!trigger) throw new Error("队友按钮不存在");
       trigger.click();
       await nextTick();
+      // Reka 的 Popover 走 Portal + 延迟测量，happy-dom 下要多等一个宏任务才能看到面板。
+      await new Promise((resolve) => setTimeout(resolve, 0));
       await nextTick();
     },
     memberRows: () => Array.from(document.body.querySelectorAll<HTMLElement>("[data-team-member-row]")),
@@ -108,6 +110,7 @@ describe("输入面板工具栏的队友入口", () => {
     const row = toolbar.memberRows()[0];
     row.click();
     await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
 
     expect(toolbar.opened).toEqual(["conv-member"]);

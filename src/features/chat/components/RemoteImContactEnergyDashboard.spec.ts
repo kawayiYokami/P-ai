@@ -4,6 +4,7 @@ import { createApp, nextTick } from "vue";
 import { renderToString } from "vue/server-renderer";
 import RemoteImContactEnergyDashboard from "./RemoteImContactEnergyDashboard.vue";
 import type { RemoteImContactDashboardSnapshot } from "../../../types/app";
+import { i18n } from "../../../i18n";
 
 function snapshot(patch: Partial<RemoteImContactDashboardSnapshot> = {}): RemoteImContactDashboardSnapshot {
   return {
@@ -24,6 +25,7 @@ function snapshot(patch: Partial<RemoteImContactDashboardSnapshot> = {}): Remote
 
 async function render(patch: Partial<RemoteImContactDashboardSnapshot>) {
   const app = createApp(RemoteImContactEnergyDashboard, { snapshot: snapshot(patch) });
+  app.use(i18n);
   return renderToString(app);
 }
 
@@ -31,6 +33,7 @@ async function mountExpanded(patch: Partial<RemoteImContactDashboardSnapshot>) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const app = createApp(RemoteImContactEnergyDashboard, { snapshot: snapshot(patch) });
+  app.use(i18n);
   app.mount(container);
   const button = container.querySelector("button");
   expect(button).not.toBeNull();
@@ -70,7 +73,7 @@ describe("RemoteImContactEnergyDashboard 忙碌指示", () => {
     expect(html).toContain("loading-spinner");
     expect(html).not.toContain("秘书调度中");
     expect(html).not.toMatch(/\+\d/);
-    expect(html).toContain("在场，能量 84.3/100，应答中");
+    expect(html).toContain("在场，能量 84.3/100 · 应答中");
   });
 
   it("只有 inspection 时显示秘书调度中", async () => {

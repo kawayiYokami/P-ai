@@ -563,7 +563,7 @@
           </div>
           <ul class="mt-2 grid gap-2">
             <li v-for="item in loadErrors" :key="item.item" class="rounded-md bg-base-100/60 px-2.5 py-2">
-              <div class="font-mono text-[11px] break-all opacity-80">{{ item.item }}</div>
+              <div class="font-mono text-xs break-all opacity-80">{{ item.item }}</div>
               <div class="mt-1 break-words text-error">{{ item.error }}</div>
               <div v-if="item.hint" class="mt-0.5 break-words opacity-60">{{ item.hint }}</div>
             </li>
