@@ -208,16 +208,21 @@ export function buildProviderAndEndpoints(
     draft.models.quick.model.trim(),
     draft.models.expert.model.trim(),
   ].filter(Boolean);
-  const cachedModelOptions = Array.from(new Set([...draft.customModelOptions, ...configuredModelNames]));
-  const models: ApiProviderConfigItem["models"] = [];
-  const modelByName = new Map<string, ApiModelConfigItem>();
-  const pushSlotModel = (card: ApiModelConfigItem) => {
+  // 「获取并设置全部模型」拉到的全部模型都直接生成（模型定义 + 端点），保证两个槽位只做选择
+  const cachedModelOptions = Array.from(new Set([
+    ...draft.customModelOptions.map((name) => String(name || "").trim()).filter(Boolean),
+    ...configuredModelNames,
+  ]));
+  const slotByModelName = new Map<string, ApiModelConfigItem>();
+  for (const card of [draft.models.quick, draft.models.expert]) {
     const name = String(card.model || "").trim();
-    if (!name) return;
-    if (modelByName.has(name)) return;
-    const model: ApiModelConfigItem = {
+    if (name && !slotByModelName.has(name)) slotByModelName.set(name, card);
+  }
+  const models: ApiProviderConfigItem["models"] = cachedModelOptions.map((name) => {
+    const slot = slotByModelName.get(name);
+    return {
       model: name,
-      displayName: String(card.displayName || "").trim() || undefined,
+      displayName: String(slot?.displayName || "").trim() || undefined,
       deprecated: false,
       enableImage: false,
       enableAudio: false,
@@ -230,11 +235,7 @@ export function buildProviderAndEndpoints(
       customMaxOutputTokensEnabled: false,
       maxOutputTokens: 4096,
     };
-    modelByName.set(name, model);
-    models.push(model);
-  };
-  pushSlotModel(draft.models.quick);
-  pushSlotModel(draft.models.expert);
+  });
   const provider: ApiProviderConfigItem = {
     id: SIMPLE_SETUP_PROVIDER_ID,
     name: providerName,

@@ -119,8 +119,11 @@
                     <input
                       v-model="card.model"
                       class="input input-bordered input-sm join-item min-w-0 flex-1"
+                      :class="{ 'cursor-pointer': modelSelectOnly }"
+                      :readonly="modelSelectOnly"
                       placeholder="model"
                       @focus="emit('select')"
+                      @click="onModelInputClick"
                       @blur="emit('sync-metadata')"
                       @keydown.enter.prevent="emit('sync-metadata')"
                     />
@@ -144,12 +147,13 @@
                       <AppIcon name="help-circle" class="size-4" />
                     </button>
                   </ComboboxAnchor>
+                  <!-- 弹层挂到 body：必须压过首次启动向导的全屏覆盖层（z-[9000]），否则下拉被盖住像没反应 -->
                   <ComboboxPortal>
                     <ComboboxContent
                       position="popper"
                       :side-offset="4"
                       :collision-padding="12"
-                      class="z-[1300] w-[var(--reka-combobox-trigger-width)] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
+                      class="z-[9500] w-[var(--reka-combobox-trigger-width)] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
                       :data-theme="teleportTheme"
                       @open-auto-focus.prevent
                     >
@@ -487,6 +491,8 @@ const props = withDefaults(defineProps<{
   collapsible?: boolean;
   /** 是否允许编辑卡片标题；快速设置里的「快速 / 默认」是固定槽位名，不允许改名 */
   editableTitle?: boolean;
+  /** 模型只能从候选里选择、不能手输；快速设置与首次引导的槽位只做选择 */
+  modelSelectOnly?: boolean;
   /** 是否在模型选择器后提供针对当前模型的测试按钮 */
   showConnectionTest?: boolean;
   /** 当前模型的连接测试是否进行中 */
@@ -512,6 +518,7 @@ const props = withDefaults(defineProps<{
   open: undefined,
   collapsible: true,
   editableTitle: true,
+  modelSelectOnly: false,
   showConnectionTest: false,
   connectionTesting: false,
   capability: null,
@@ -728,6 +735,10 @@ const filteredModelOptions = computed(() => {
   ].map((item) => String(item || "").trim()).filter(Boolean)));
   return options;
 });
+
+function onModelInputClick() {
+  if (props.modelSelectOnly) pickerOpen.value = true;
+}
 
 function handleModelSelect(value: unknown) {
   const next = String(value ?? "").trim();

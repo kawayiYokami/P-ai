@@ -2,7 +2,7 @@ import { reactive, ref, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { invokeTauri } from "../../../services/tauri-api";
 import { normalizeApiRequestFormat } from "../utils/api-request-format";
-import type { SimpleModelCard, SimpleSetupDraft } from "./quick-setup-provider";
+import { SIMPLE_MODEL_CARDS, type SimpleModelCard, type SimpleSetupDraft } from "./quick-setup-provider";
 
 export interface QuickModelConnectionResult {
   success: boolean;
@@ -112,8 +112,19 @@ export function useQuickModelSetup(options: {
           codexLocalAuthPath: "~/.codex/auth.json",
         },
       });
-      draft.customModelOptions = (models || []).map((value) => String(value || "").trim()).filter(Boolean);
-      statusText.value = t("simpleSetup.refreshModelsDone", { count: draft.customModelOptions.length });
+      const fetchedModels = (models || []).map((value) => String(value || "").trim()).filter(Boolean);
+      draft.customModelOptions = fetchedModels;
+      // 获取即设置：槽位为空或已不在列表里的模型，用列表首个模型补上；已有且仍在列表里的选择保留
+      const fallbackModel = fetchedModels[0] || "";
+      if (fallbackModel) {
+        for (const card of SIMPLE_MODEL_CARDS) {
+          const current = String(draft.models[card].model || "").trim();
+          if (!current || !fetchedModels.includes(current)) {
+            draft.models[card].model = fallbackModel;
+          }
+        }
+      }
+      statusText.value = t("simpleSetup.refreshModelsDone", { count: fetchedModels.length });
     } catch (error) {
       errorText.value = t("simpleSetup.refreshModelsFailed", { error: String(error ?? "unknown") });
     } finally {

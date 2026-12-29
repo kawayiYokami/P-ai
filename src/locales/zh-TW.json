@@ -4026,7 +4026,7 @@
     "effortMedium": "中",
     "effortHigh": "高",
     "refreshModelsNeedKey": "前請先填寫 API Key 與 base_url",
-    "refreshModelsDone": "已取得 {count} 個模型",
+    "refreshModelsDone": "已取得並設定 {count} 個模型",
     "refreshModelsFailed": "取得模型列表失敗：{error}",
     "overwriteHint": "儲存後將覆蓋原有設定",
     "save": "儲存",

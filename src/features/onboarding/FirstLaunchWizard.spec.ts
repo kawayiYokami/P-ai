@@ -145,12 +145,6 @@ async function goToModelStep(host: HTMLElement) {
 }
 
 async function fillModelForm(host: HTMLElement) {
-  const select = host.querySelector<HTMLSelectElement>("select");
-  if (!select) throw new Error("protocol select not found");
-  select.value = "openai";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
-  await nextTick();
-
   const [baseUrl] = inputByPlaceholder(host, "https://api.example.com/v1");
   const [apiKey] = inputByPlaceholder(host, "sk-...");
   const models = inputByPlaceholder(host, "model");
@@ -182,6 +176,7 @@ function mockInitInvoke(options: { failSave?: boolean } = {}) {
       };
     }
     if (command === "load_agents") return agents;
+    if (command === "refresh_models") return ["auto/m1", "auto/m2", "auto/m3"];
     if (command === "save_agents") return (args.input as { agents: PersonaProfile[] }).agents;
     if (command === "set_agent_memory_recall_mode") {
       const input = args.input as { agentId: string; mode: string };
@@ -238,6 +233,27 @@ describe("FirstLaunchWizard 步骤与预览", () => {
     await findButton(host, "Back").click();
     await settle();
     expect(host.textContent).toContain("Choose your language");
+
+    app.unmount();
+  });
+
+  it("模型页点「获取并设置全部模型」后自动设置两个槽位，下拉变成只能选择", async () => {
+    mockInitInvoke();
+    const { host, app } = await mountWizard();
+    await goToModelStep(host);
+
+    const [baseUrl] = inputByPlaceholder(host, "https://api.example.com/v1");
+    const [apiKey] = inputByPlaceholder(host, "sk-...");
+    await setInputValue(baseUrl, "https://api.example.com/v1");
+    await setInputValue(apiKey, "sk-test");
+    findButton(host, i18n.global.t("config.api.fetchAndSetAllModels")).click();
+    await settle();
+
+    expect(invokeMock).toHaveBeenCalledWith("refresh_models", expect.any(Object));
+    const models = inputByPlaceholder(host, "model");
+    expect(models.map((input) => input.value)).toEqual(["auto/m1", "auto/m1"]);
+    expect(models.every((input) => input.readOnly)).toBe(true);
+    expect(host.textContent).toContain(i18n.global.t("simpleSetup.refreshModelsDone", { count: 3 }));
 
     app.unmount();
   });

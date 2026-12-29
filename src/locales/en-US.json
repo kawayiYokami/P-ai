@@ -4026,7 +4026,7 @@
     "effortMedium": "Medium",
     "effortHigh": "High",
     "refreshModelsNeedKey": "Please fill in API Key and base_url first",
-    "refreshModelsDone": "Fetched {count} models",
+    "refreshModelsDone": "Fetched and set {count} models",
     "refreshModelsFailed": "Failed to fetch models: {error}",
     "overwriteHint": "Saving overwrites existing settings",
     "save": "Save",

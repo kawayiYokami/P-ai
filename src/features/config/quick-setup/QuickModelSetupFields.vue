@@ -60,8 +60,12 @@
         :disabled="refreshingModels"
         @click="emit('refresh-models')"
       >
-        <AppIcon name="refresh-cw" class="size-4" />
-        {{ t("config.api.refreshModels") }}
+        <AppIcon v-if="!refreshingModels" name="download" class="size-4" />
+        {{
+          refreshingModels
+            ? t("config.api.fetchingModels")
+            : t("config.api.fetchAndSetAllModels")
+        }}
       </button>
     </template>
 
@@ -84,6 +88,7 @@
         :show-connection-test="true"
         :connection-testing="modelConnectionTesting[card.id]"
         :connection-result="modelConnectionResult[card.id]"
+        :model-select-only="draft.customModelOptions.length > 0"
         embedded
         @test="emit('test-model', card.id)"
       />

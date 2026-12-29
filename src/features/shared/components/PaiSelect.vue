@@ -26,6 +26,7 @@
       </button>
     </SelectTrigger>
 
+    <!-- 弹层挂到 body：必须压过首次启动向导的全屏覆盖层（z-[9000]），否则下拉被盖住像没反应 -->
     <SelectPortal>
       <SelectContent
         position="popper"
@@ -34,7 +35,7 @@
         :collision-padding="12"
         :avoid-collisions="true"
         :body-lock="false"
-        class="z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
+        class="z-[9500] overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
         :style="contentStyle"
       >
         <SelectViewport>
