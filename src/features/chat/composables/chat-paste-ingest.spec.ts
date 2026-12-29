@@ -83,23 +83,35 @@ describe("applyQueuedAttachmentResult", () => {
     applyQueuedAttachmentResult(
       { id: "1", mime: "image/png", path: "C:/tmp/a.png", fileName: "a.png", size: 1, attachAsMedia: true, textNotice: "" },
       imageApiConfig,
-      { ...targets, hasVisionFallback: false },
+      targets,
     );
     expect(targets.clipboardImages.value).toHaveLength(1);
     expect(targets.clipboardImages.value[0].mime).toBe("image/png");
     expect(targets.queuedAttachmentNotices.value).toHaveLength(0);
   });
 
-  it("图片但模型不支持视觉时降级为普通附件通知（不泄漏 image_url）", () => {
+  it("模型不支持视觉时，图片仍进入图片队列（预览与发送都不由视觉能力决定）", () => {
     const targets = makeTargets();
     applyQueuedAttachmentResult(
       { id: "1", mime: "image/png", path: "C:/tmp/a.png", fileName: "a.png", size: 1, attachAsMedia: true, textNotice: "" },
       textApiConfig,
-      { ...targets, hasVisionFallback: false },
+      targets,
+    );
+    expect(targets.clipboardImages.value).toHaveLength(1);
+    expect(targets.clipboardImages.value[0].savedPath).toBe("C:/tmp/a.png");
+    expect(targets.queuedAttachmentNotices.value).toHaveLength(0);
+  });
+
+  it("图片超出多模态上限或格式不支持时降级为普通附件通知", () => {
+    const targets = makeTargets();
+    applyQueuedAttachmentResult(
+      { id: "1", mime: "image/png", path: "C:/tmp/big.png", fileName: "big.png", size: 1024, attachAsMedia: false, textNotice: "" },
+      imageApiConfig,
+      targets,
     );
     expect(targets.clipboardImages.value).toHaveLength(0);
     expect(targets.queuedAttachmentNotices.value).toHaveLength(1);
-    expect(targets.queuedAttachmentNotices.value[0].path).toBe("C:/tmp/a.png");
+    expect(targets.queuedAttachmentNotices.value[0].path).toBe("C:/tmp/big.png");
   });
 
   it("带来源键入队：图片附件与普通文件通知都保住 browserSourceKey（画面↔附件同步靠它）", () => {
@@ -107,17 +119,17 @@ describe("applyQueuedAttachmentResult", () => {
     applyQueuedAttachmentResult(
       { id: "1", mime: "image/png", path: "C:/tmp/crop.png", fileName: "crop.png", size: 1, attachAsMedia: true, textNotice: "" },
       imageApiConfig,
-      { ...mediaTargets, hasVisionFallback: false },
+      mediaTargets,
       "browser-annotation-7",
     );
     expect(mediaTargets.clipboardImages.value[0]?.browserSourceKey).toBe("browser-annotation-7");
 
-    // 无视觉模型时同一裁片落普通通知分支，键不能丢——删这条通知也要能反删画布框
+    // 非媒体分支（超出上限/格式不支持）的裁片落普通通知，键不能丢——删这条通知也要能反删画布框
     const noticeTargets = makeTargets();
     applyQueuedAttachmentResult(
-      { id: "1", mime: "image/png", path: "C:/tmp/crop.png", fileName: "crop.png", size: 1, attachAsMedia: true, textNotice: "" },
-      textApiConfig,
-      { ...noticeTargets, hasVisionFallback: false },
+      { id: "1", mime: "image/heic", path: "C:/tmp/crop.heic", fileName: "crop.heic", size: 1, attachAsMedia: false, textNotice: "" },
+      imageApiConfig,
+      noticeTargets,
       "browser-annotation-8",
     );
     expect(noticeTargets.queuedAttachmentNotices.value[0]?.browserSourceKey).toBe("browser-annotation-8");
@@ -128,7 +140,7 @@ describe("applyQueuedAttachmentResult", () => {
     applyQueuedAttachmentResult(
       { id: "1", mime: "image/png", path: "C:/tmp/a.png", fileName: "a.png", size: 1, attachAsMedia: true, textNotice: "" },
       imageApiConfig,
-      { ...plainTargets, hasVisionFallback: false },
+      plainTargets,
     );
     expect(plainTargets.clipboardImages.value[0]?.browserSourceKey).toBeUndefined();
   });
@@ -138,7 +150,7 @@ describe("applyQueuedAttachmentResult", () => {
     applyQueuedAttachmentResult(
       { id: "2", mime: "image/png", path: "not-absolute", fileName: "a.png", size: 1, attachAsMedia: true, textNotice: "" },
       imageApiConfig,
-      { ...targets, hasVisionFallback: false },
+      targets,
     );
     expect(targets.clipboardImages.value).toHaveLength(0);
     expect(targets.setChatError).toHaveBeenCalled();
@@ -184,7 +196,7 @@ describe("ingestPastedImages", () => {
         { file: fileC, mime: "image/jpeg" },
       ],
       imageApiConfig,
-      { ...targets, hasVisionFallback: false },
+      targets,
     );
 
     expect(uploaderMock).toHaveBeenCalledTimes(3);

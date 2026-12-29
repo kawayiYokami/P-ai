@@ -257,6 +257,7 @@
             :images="panelAttachmentImages"
             :files="panelAttachmentFiles"
             :bridges="panelBridgeItems"
+            @preview-image="previewPanelAttachmentImage($event)"
             @remove-image="removeClipboardImageAt($event)"
             @remove-file="removePanelAttachmentFile($event)"
             @toggle-bridge="togglePanelBridge($event)"
@@ -796,9 +797,11 @@ import {
   buildRecalledAttachmentNotices,
   buildRecalledClipboardImages,
   isUserVisibleQueueEvent,
+  splitRecalledImageAttachments,
   useChatQueue,
   type ChatQueueEvent,
 } from "../composables/use-chat-queue";
+import { readTransportChatImage } from "../../../services/tauri-api";
 import {
   buildQuickPhraseInput,
   useChatQuickPhrases,
@@ -832,7 +835,7 @@ import {
   type ChatSlashCommand,
 } from "../composables/use-chat-slash-commands";
 
-type BinaryAttachment = { mime: string; bytesBase64: string; previewDataUrl?: string; name?: string; browserSourceKey?: string };
+type BinaryAttachment = { mime: string; bytesBase64: string; previewDataUrl?: string; name?: string; savedPath?: string; browserSourceKey?: string };
 type QueuedAttachmentNotice = { id: string; fileName: string; path: string; mime: string; pending?: boolean };
 type MentionOptionView = {
   agentId: string;
@@ -935,6 +938,7 @@ const emit = defineEmits<{
   (e: "addMention", value: ChatMentionTarget): void;
   (e: "removeMention", value: string | { agentId: string }): void;
   (e: "removeClipboardImage", index: number): void;
+  (e: "previewAttachmentImage", payload: { mime: string; dataUrl: string; localPath: string }): void;
   (e: "removeQueuedAttachmentNotice", index: number): void;
   (e: "pickAttachments", kind?: "image" | "file"): void;
   (e: "update:conversationPreferredApiConfigId", value: string): void;
@@ -1418,6 +1422,8 @@ const panelAttachmentImages = computed(() =>
     mime: String(img?.mime || ""),
     label: t("chat.image", { index: idx + 1 }),
     previewDataUrl: clipboardImagePreviewSrc(img),
+    /** 缩略图只有 512px，点开放大时优先读这份原图 */
+    localPath: String(img?.savedPath || "").trim(),
   })),
 );
 const panelAttachmentFiles = computed(() =>
@@ -2456,6 +2462,17 @@ function clipboardImagePreviewSrc(image: BinaryAttachment): string {
   return `data:${mime};base64,${bytesBase64}`;
 }
 
+/** 点开缩略图：图片放大这件事只在上层有一份实现，这里只上报名单里的那一张 */
+function previewPanelAttachmentImage(index: number) {
+  const item = panelAttachmentImages.value[index];
+  if (!item) return;
+  emit("previewAttachmentImage", {
+    mime: item.mime,
+    dataUrl: item.previewDataUrl,
+    localPath: item.localPath,
+  });
+}
+
 function removeClipboardImageAt(index: number) {
   emit("removeClipboardImage", index);
   void nextTick(() => focusInput({ preventScroll: true }));
@@ -2503,8 +2520,15 @@ async function handleRecallToInput(event: {
       if (result.removed) {
         recallHandledEventIds.add(eventId);
         localChatInput.value = result.messageText || event.messageText || event.messagePreview || "";
-        props.clipboardImages.push(...buildRecalledClipboardImages(result.images));
-        props.queuedAttachmentNotices.push(...buildRecalledAttachmentNotices(result.attachments));
+        const recalledImages = await splitRecalledImageAttachments(result.attachments, async (path) => {
+          const data = await readTransportChatImage({ path, original: true });
+          return String(data?.dataUrl || "");
+        });
+        props.clipboardImages.push(
+          ...buildRecalledClipboardImages(result.images),
+          ...recalledImages.images,
+        );
+        props.queuedAttachmentNotices.push(...buildRecalledAttachmentNotices(recalledImages.attachments));
         nextTick(() => focusInput({ preventScroll: true }));
       }
     } finally {

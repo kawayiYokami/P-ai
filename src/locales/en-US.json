@@ -1988,6 +1988,7 @@
     "speakerMe": "Me",
     "speakerAssistant": "Assistant",
     "imagePreview": {
+      "open": "View image",
       "zoomReset": "Reset zoom",
       "openInRightPanel": "Open in right panel"
     },

@@ -14,6 +14,7 @@ import {
   CHAT_QUEUE_OUT_OF_SYNC_EVENT,
   isUserVisibleQueueEvent,
   normalizeChatQueueRecallResult,
+  splitRecalledImageAttachments,
   useChatQueue,
 } from "./use-chat-queue";
 
@@ -454,6 +455,52 @@ describe("队列撤回附带图片与附件", () => {
       },
     ]);
     expect("browserSourceKey" in result[0]).toBe(false);
+  });
+
+  it("图片附件按图片回填成可预览图片并保留原路径", async () => {
+    const result = await splitRecalledImageAttachments(
+      [
+        { path: "C:/tmp/shot.png", mime: "image/png", name: "shot.png" },
+        { path: "C:/tmp/report.pdf", mime: "application/pdf", name: "report.pdf" },
+      ],
+      async () => "data:image/png;base64,AQID",
+    );
+
+    expect(result.images).toEqual([
+      {
+        mime: "image/png",
+        bytesBase64: "AQID",
+        previewDataUrl: "data:image/png;base64,AQID",
+        name: "shot.png",
+        savedPath: "C:/tmp/shot.png",
+      },
+    ]);
+    expect(result.attachments).toEqual([
+      { path: "C:/tmp/report.pdf", mime: "application/pdf", name: "report.pdf" },
+    ]);
+  });
+
+  it("图片读不回来时退回附件磁贴，不丢附件", async () => {
+    const result = await splitRecalledImageAttachments(
+      [{ path: "C:/tmp/missing.png", mime: "image/png", name: "missing.png" }],
+      async () => "",
+    );
+
+    expect(result.images).toEqual([]);
+    expect(result.attachments).toHaveLength(1);
+    expect(result.attachments[0]?.path).toBe("C:/tmp/missing.png");
+  });
+
+  it("读取抛错同样退回附件磁贴", async () => {
+    const result = await splitRecalledImageAttachments(
+      [{ path: "C:/tmp/broken.jpg", mime: "", name: "" }],
+      async () => {
+        throw new Error("read failed");
+      },
+    );
+
+    expect(result.images).toEqual([]);
+    expect(result.attachments).toHaveLength(1);
   });
 
   it("附件回填为队列磁贴，名称空时回退 path", () => {

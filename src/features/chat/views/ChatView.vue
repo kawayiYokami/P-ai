@@ -832,6 +832,7 @@
             :read-only="Boolean(props.readOnly)"
             @update:chat-input="forwardUpdateChatInput" @add-mention="forwardAddMention"
             @remove-mention="forwardRemoveMention" @remove-clipboard-image="forwardRemoveClipboardImage"
+            @preview-attachment-image="openComposerAttachmentImagePreview"
             @remove-queued-attachment-notice="forwardRemoveQueuedAttachmentNotice"
             @pick-attachments="forwardPickAttachments"
             @update:conversation-preferred-api-config-id="forwardUpdatePreferredApiConfigId"
@@ -5915,6 +5916,35 @@ async function openChatMessageImagePreview(payload: {
       return;
     }
     openImagePreview({ mime, dataUrl: resolveLocalFileUrl(localPath), localPath });
+  }
+}
+
+/**
+ * 输入卡里的待发图片缩略图：只有 512px 预览，放大要用磁盘上那份原图。
+ * 读不到原图（文件被挪走/宿主读不了）时回退到缩略图本身，别让点击没反应。
+ */
+async function openComposerAttachmentImagePreview(payload: {
+  mime?: string;
+  dataUrl?: string;
+  localPath?: string;
+}) {
+  const mime = String(payload?.mime || "").trim() || "image/png";
+  const localPath = String(payload?.localPath || "").trim();
+  const dataUrl = String(payload?.dataUrl || "").trim();
+  if (localPath) {
+    try {
+      const result = await readTransportChatImage({ path: localPath, mime, original: true });
+      const originalDataUrl = String(result?.dataUrl || "").trim();
+      if (originalDataUrl) {
+        openImagePreview({ mime: result?.mime || mime, dataUrl: originalDataUrl, localPath });
+        return;
+      }
+    } catch (error) {
+      console.warn("[预览] 待发附件原图加载失败，回退缩略图", { path: localPath, error });
+    }
+  }
+  if (dataUrl) {
+    openImagePreview({ mime, dataUrl, localPath });
   }
 }
 

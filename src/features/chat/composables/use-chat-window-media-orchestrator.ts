@@ -119,7 +119,6 @@ export function useChatWindowMediaOrchestrator(bindings: Record<string, any>) {
     trimming: bindings.trimming,
     isRecording: () => recording.value,
     activeChatApiConfig: computed(() => bindings.getCurrentForegroundApiConfig()),
-    hasVisionFallback: bindings.hasVisionFallback,
     chatInput: bindings.chatInput,
     clipboardImages: bindings.clipboardImages,
     queuedAttachmentNotices: bindings.queuedAttachmentNotices,

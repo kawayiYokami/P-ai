@@ -9,13 +9,23 @@
             :key="`input-panel-image-${idx}`"
             class="input-panel-image-preview"
           >
-            <img
+            <button
               v-if="img.previewDataUrl"
-              class="input-panel-image-preview-media"
-              :src="img.previewDataUrl"
-              :alt="img.label || t('chat.attachmentImage', { index: idx + 1 })"
-              draggable="false"
-            />
+              type="button"
+              class="input-panel-image-preview-open"
+              :title="t('chat.imagePreview.open')"
+              :aria-label="t('chat.imagePreview.open')"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click.stop="$emit('previewImage', idx)"
+            >
+              <img
+                class="input-panel-image-preview-media"
+                :src="img.previewDataUrl"
+                :alt="img.label || t('chat.attachmentImage', { index: idx + 1 })"
+                draggable="false"
+              />
+            </button>
             <div v-else class="input-panel-file-preview">
               <AppIcon name="file-text" class="h-5 w-5" />
               <span class="text-xs">{{ img.label || t('chat.attachmentImage', { index: idx + 1 }) }}</span>
@@ -132,6 +142,7 @@ withDefaults(
 );
 
 defineEmits<{
+  (e: "previewImage", index: number): void;
   (e: "removeImage", index: number): void;
   (e: "removeFile", index: number): void;
   (e: "toggleBridge", id: string): void;
@@ -157,6 +168,13 @@ defineEmits<{
   overflow: hidden;
   border-radius: 0.5rem;
   background: color-mix(in srgb, var(--color-base-200) 72%, transparent);
+}
+.input-panel-image-preview-open {
+  display: inline-flex;
+  cursor: zoom-in;
+  border: 0;
+  background: transparent;
+  padding: 0;
 }
 .input-panel-image-preview-media {
   display: block;

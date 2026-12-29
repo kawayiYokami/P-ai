@@ -39,6 +39,8 @@ export type RecalledClipboardImage = {
   bytesBase64: string;
   previewDataUrl: string;
   name?: string;
+  /** 图片原文件已落盘时的绝对路径：再次发送时直接沿用，不重新上传二进制 */
+  savedPath?: string;
 };
 
 export type RecalledQueuedAttachmentNotice = {
@@ -76,6 +78,74 @@ export function buildRecalledClipboardImages(
     }
     return normalized;
   });
+}
+
+/**
+ * 撤回附件里哪些其实是图片：发送时带落盘路径的图片走的是 Attachment 分片（image/*），
+ * 与普通附件混在同一份 attachments 里，回填前必须先分出来，否则会被画成文件磁贴、点不开预览。
+ */
+export function isRecallableImageAttachment(attachment: ChatQueueRecallAttachment): boolean {
+  const mime = String(attachment?.mime || "").trim().toLowerCase();
+  if (mime.startsWith("image/")) return true;
+  if (mime) return false;
+  const path = String(attachment?.path || "").trim().toLowerCase();
+  return /\.(png|jpe?g|gif|webp|bmp|heic|heif|svg)$/.test(path);
+}
+
+function mimeFromImageDataUrl(dataUrl: string): string {
+  const match = /^data:([^;,]+)[;,]/.exec(String(dataUrl || "").trim());
+  return (match?.[1] || "").trim().toLowerCase();
+}
+
+function bytesBase64FromImageDataUrl(dataUrl: string): string {
+  const text = String(dataUrl || "").trim();
+  const commaIndex = text.indexOf(",");
+  return commaIndex >= 0 ? text.slice(commaIndex + 1).trim() : "";
+}
+
+/**
+ * 把撤回结果里的图片附件读成可预览的剪贴板图片；读不到原图（文件已删、不是图片）的
+ * 原样留在 attachments 里，退回原有的文件磁贴，不丢附件。
+ */
+export async function splitRecalledImageAttachments(
+  attachments: ChatQueueRecallAttachment[] | null | undefined,
+  readImageDataUrl: (path: string) => Promise<string | null | undefined>,
+): Promise<{ images: RecalledClipboardImage[]; attachments: ChatQueueRecallAttachment[] }> {
+  const images: RecalledClipboardImage[] = [];
+  const rest: ChatQueueRecallAttachment[] = [];
+  for (const attachment of Array.isArray(attachments) ? attachments : []) {
+    if (!isRecallableImageAttachment(attachment)) {
+      rest.push(attachment);
+      continue;
+    }
+    const path = String(attachment?.path || "").trim();
+    if (!path) {
+      rest.push(attachment);
+      continue;
+    }
+    let dataUrl = "";
+    try {
+      dataUrl = String((await readImageDataUrl(path)) || "").trim();
+    } catch {
+      dataUrl = "";
+    }
+    const bytesBase64 = bytesBase64FromImageDataUrl(dataUrl);
+    const mime = mimeFromImageDataUrl(dataUrl) || String(attachment?.mime || "").trim().toLowerCase();
+    if (!dataUrl.startsWith("data:image/") || !bytesBase64 || !mime.startsWith("image/")) {
+      rest.push(attachment);
+      continue;
+    }
+    const image: RecalledClipboardImage = {
+      mime,
+      bytesBase64,
+      previewDataUrl: dataUrl,
+      savedPath: path,
+    };
+    const name = String(attachment?.name || "").trim();
+    if (name) image.name = name;
+    images.push(image);
+  }
+  return { images, attachments: rest };
 }
 
 export function buildRecalledAttachmentNotices(

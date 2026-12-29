@@ -16,7 +16,6 @@ export type PasteIngestTargets = {
   setStatusError: (key: string, error: unknown) => void;
   clipboardImages: Ref<Array<{ mime: string; bytesBase64: string; savedPath?: string; browserSourceKey?: string }>>;
   queuedAttachmentNotices: Ref<Array<{ id: string; fileName: string; path: string; mime: string; browserSourceKey?: string }>>;
-  hasVisionFallback: boolean;
 };
 
 function inferMimeFromFileName(name: string): string {
@@ -93,39 +92,27 @@ export function collectPastedFiles(
   return files;
 }
 
-function canAcceptImage(apiConfig: ApiConfigItem, hasVisionFallback: boolean): boolean {
-  return !!apiConfig.enableImage || hasVisionFallback;
-}
-
-function classifyFileMime(
-  mime: string,
-  apiConfig: ApiConfigItem,
-  hasVisionFallback: boolean,
-): { kind: "image" | "pdf" | null; reason: "imageUnsupported" | null } {
+function classifyFileMime(mime: string): { kind: "image" | null } {
   const normalized = (mime || "").trim().toLowerCase();
-  if (normalized.startsWith("image/")) {
-    return canAcceptImage(apiConfig, hasVisionFallback)
-      ? { kind: "image", reason: null }
-      : { kind: null, reason: "imageUnsupported" };
-  }
-  if (normalized === "application/pdf") {
-    // PDF 不再走多模态直发，统一入队为普通附件，交由后端阅读链路处理。
-    return { kind: null, reason: null };
-  }
-  return { kind: null, reason: null };
+  // 图片能否画缩略图只看格式与大小（attachAsMedia），不看模型能不能看图：
+  // 发送时图片本来就以带路径的 attachment 分片发出，非视觉模型由后端剥离图片载荷，
+  // 放这里分流只会让同一张图在不同模型下时而是图、时而是文件磁贴。
+  if (normalized.startsWith("image/")) return { kind: "image" };
+  // PDF 不再走多模态直发，统一入队为普通附件，交由后端阅读链路处理。
+  return { kind: null };
 }
 
 export function applyQueuedAttachmentResult(
   queued: AttachmentReceipt,
-  apiConfig: ApiConfigItem,
+  _apiConfig: ApiConfigItem,
   targets: PasteIngestTargets,
   browserSourceKey?: string,
 ): void {
   // 来源键只属于浏览器选中自动附加的那条路：进附件区后靠它与画布标注双向同步，
-  // 普通粘贴/拖拽没有键，也就不参与同步。通知分支同样要带上，否则无视觉模型时这条附件删不掉对应框。
+  // 普通粘贴/拖拽没有键，也就不参与同步。通知分支同样要带上，否则这条附件删不掉对应框。
   const sourceKey = String(browserSourceKey || "").trim() || undefined;
   const mime = String(queued.mime || "").trim().toLowerCase();
-  const classified = classifyFileMime(mime, apiConfig, targets.hasVisionFallback);
+  const classified = classifyFileMime(mime);
   const canAttachAsMedia = !!queued.attachAsMedia && !!classified.kind;
   const path = String(queued.path || "").trim().replace(/\\/g, "/");
   if (!isAbsoluteLocalPath(path)) {

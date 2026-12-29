@@ -310,7 +310,6 @@ async function handlePickAttachments(kind?: "image" | "file") {
           setStatusError: () => {},
           clipboardImages: runtime.clipboardImages,
           queuedAttachmentNotices: runtime.queuedAttachmentNotices,
-          hasVisionFallback: false,
         });
       } catch (error) {
         console.error("[追问附件] 读取失败", { fileName: source.fileName, error });
@@ -332,7 +331,6 @@ async function handleQueueImageAttachment(file: File, browserSourceKey?: string)
     setStatusError: () => {},
     clipboardImages: runtime.clipboardImages,
     queuedAttachmentNotices: runtime.queuedAttachmentNotices,
-    hasVisionFallback: false,
   }, browserSourceKey);
 }
 
@@ -350,7 +348,6 @@ function handleSidePaste(event: ClipboardEvent) {  if (getActiveChatComposerScop
     setStatusError: () => {},
     clipboardImages: runtime.clipboardImages,
     queuedAttachmentNotices: runtime.queuedAttachmentNotices,
-    hasVisionFallback: false,
   });
 }
 

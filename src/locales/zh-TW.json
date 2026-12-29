@@ -1988,6 +1988,7 @@
     "speakerMe": "我",
     "speakerAssistant": "助理",
     "imagePreview": {
+      "open": "檢視大圖",
       "zoomReset": "重置縮放",
       "openInRightPanel": "在右側面板開啟"
     },

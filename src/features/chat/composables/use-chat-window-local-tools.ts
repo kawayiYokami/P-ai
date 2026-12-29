@@ -122,11 +122,11 @@ export function useChatWindowLocalTools(bindings: ChatWindowLocalToolsBindings) 
         ),
       });
       const mime = String(queued.mime || "").trim().toLowerCase();
-      const imageSupported = !!apiConfig.enableImage || bindings.hasVisionFallback.value;
+      // 与粘贴/拖拽同一口径：截图能不能画成可预览图片只看格式与大小，
+      // 模型能否看图由后端在发送时按 enable_image 剥离，前端不在这里分流。
       const canSendAsImage =
         !!queued.attachAsMedia
-        && mime.startsWith("image/")
-        && imageSupported;
+        && mime.startsWith("image/");
       if (canSendAsImage) {
         const previewImage = {
           mime,

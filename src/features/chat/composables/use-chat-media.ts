@@ -29,7 +29,6 @@ type UseChatMediaOptions = {
   trimming: Ref<boolean>;
   isRecording: () => boolean;
   activeChatApiConfig: ComputedRef<ApiConfigItem | null>;
-  hasVisionFallback: ComputedRef<boolean>;
   chatInput: Ref<string>;
   clipboardImages: Ref<Array<{ mime: string; bytesBase64: string; savedPath?: string; browserSourceKey?: string }>>;
   queuedAttachmentNotices: Ref<Array<{ id: string; fileName: string; path: string; mime: string; browserSourceKey?: string }>>;
@@ -93,7 +92,6 @@ export function useChatMedia(options: UseChatMediaOptions) {
       setStatusError: options.setStatusError,
       clipboardImages: options.clipboardImages,
       queuedAttachmentNotices: options.queuedAttachmentNotices,
-      hasVisionFallback: options.hasVisionFallback.value,
     }, browserSourceKey);
   }
 

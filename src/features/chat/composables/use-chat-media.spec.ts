@@ -21,7 +21,6 @@ function createMedia() {
     trimming: ref(false),
     isRecording: () => false,
     activeChatApiConfig: computed<ApiConfigItem | null>(() => null),
-    hasVisionFallback: computed(() => false),
     chatInput: ref(""),
     clipboardImages,
     queuedAttachmentNotices,
@@ -47,9 +46,9 @@ describe("useChatMedia.removeClipboardImageBySourceKey", () => {
     expect(queuedAttachmentNotices.value.map((item) => item.id)).toEqual(["notice-2"]);
   });
 
-  it("两份附件落在同一清单时也全部删掉：无视觉模型时图降级到通知清单", () => {
+  it("两份附件落在同一清单时也全部删掉：图片降级到通知清单的情形同样按来源键删干净", () => {
     const { media, clipboardImages, queuedAttachmentNotices } = createMedia();
-    // 无视觉时裁片图与 md 都在 queuedAttachmentNotices，只删第一条会留一份孤儿
+    // 图片超出多模态上限时会降级进 queuedAttachmentNotices，裁片图与 md 都在这张清单里，只删第一条会留一份孤儿
     queuedAttachmentNotices.value.push(
       { id: "crop-notice", fileName: "crop.webp", path: "C:/tmp/crop.webp", mime: "image/webp", browserSourceKey: "browser-annotation-3" },
       { id: "info-notice", fileName: "info.md", path: "C:/tmp/info.md", mime: "text/markdown", browserSourceKey: "browser-annotation-3" },
