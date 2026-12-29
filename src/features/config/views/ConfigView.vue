@@ -404,8 +404,12 @@
           </div>
           <div class="text-sm opacity-70 break-all">{{ avatarEditorName }}</div>
         </div>
-        <div class="mt-3 flex gap-2">
+        <div class="mt-3 flex flex-wrap gap-2">
           <button class="btn btn-md" :disabled="!avatarEditorTargetId || avatarSaving" @click="openAvatarPickerForEditor">{{ t("config.persona.uploadAvatar") }}</button>
+          <button class="btn btn-md" :disabled="!avatarEditorTargetId || avatarSaving || avatarGenerating" @click="generateAvatarForEditor">
+            <span v-if="avatarGenerating" class="loading loading-spinner loading-xs"></span>
+            {{ avatarGenerating ? t("config.persona.avatarGenerating") : t("config.persona.avatarGenerate") }}
+          </button>
           <button class="btn btn-md btn-ghost" :disabled="!avatarEditorTargetHasAvatar || avatarSaving" @click="clearAvatarFromEditor">{{ t("config.persona.clearAvatar") }}</button>
         </div>
         <div class="mt-2 text-xs opacity-60">{{ t("config.persona.pasteImageHint") }}</div>
@@ -433,7 +437,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { ApiConfigItem, ApiProviderConfigItem, AppConfig, ChatSettingsPatch, ConversationApiSettingsPatch, PersonaProfile, ToolLoadStatus } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, AppConfig, ChatSettingsPatch, ConversationApiSettingsPatch, ImageGenerationResult, PersonaProfile, ToolLoadStatus } from "../../../types/app";
+import { invokeTauri, readTransportChatImage } from "../../../services/tauri-api";
 import type { GeneratedThemeControls, GeneratedThemeTokens, ThemeMode, ThemeModeKind, ThemeSourceKind } from "../../shell/theme/theme-types";
 import type { StatusTone } from "../../shell/composables/use-app-core";
 import SettingsStickyLayout from "../components/SettingsStickyLayout.vue";
@@ -696,6 +701,7 @@ const cropSource = ref("");
 const cropOpen = ref(false);
 const cropError = ref("");
 const avatarEditorTargetId = ref("");
+const avatarGenerating = ref(false);
 const configDrawerOpen = ref(false);
 const memorySyncLocked = ref(false);
 let cropTarget: AvatarTarget | null = null;
@@ -792,6 +798,40 @@ function ensureEditorCropTarget() {
 function clearAvatarFromEditor() {
   if (!avatarEditorTargetId.value) return;
   emit("clearAgentAvatar", { agentId: avatarEditorTargetId.value });
+}
+
+function avatarGenerationPrompt(): string {
+  const target = avatarEditorTarget();
+  const name = String(target?.name || "").trim() || t("config.persona.avatarFallbackName");
+  const setting = String(target?.summary || "").trim()
+    || String(target?.systemPrompt || "").trim().slice(0, 300);
+  const description = setting ? `设定：${setting}。` : "";
+  return `为人工智能助手「${name}」生成一张头像。${description}单一主体居中，正方形构图，裁成圆形后主体仍完整，干净简洁的背景，配色克制，不要出现文字、水印或拼贴。`;
+}
+
+async function generateAvatarForEditor() {
+  if (!avatarEditorTargetId.value || avatarGenerating.value) return;
+  ensureEditorCropTarget();
+  if (!cropTarget) return;
+  cropError.value = "";
+  avatarGenerating.value = true;
+  try {
+    const result = await invokeTauri<ImageGenerationResult>("generate_image", {
+      request: { prompt: avatarGenerationPrompt(), n: 1 },
+    });
+    const relativePath = String(result?.images?.[0]?.relativePath || "").trim();
+    if (!relativePath) throw new Error(t("config.persona.avatarGenerateEmpty"));
+    // 生图产物落在 Assistant Space：预览命令只认这个前缀，裸相对路径会按进程工作目录解析。
+    const preview = await readTransportChatImage({ path: `{Assistant Space}/${relativePath}`, original: true });
+    const dataUrl = String(preview?.dataUrl || "").trim();
+    if (!dataUrl) throw new Error(t("config.persona.avatarGenerateReadFailed"));
+    cropSource.value = await downscaleDataUrl(dataUrl, 1024);
+    cropOpen.value = true;
+  } catch (error) {
+    cropError.value = t("config.persona.avatarGenerateFailed", { err: toErrorMessage(error) });
+  } finally {
+    avatarGenerating.value = false;
+  }
 }
 
 function avatarById(id: string): PersonaProfile | null {
