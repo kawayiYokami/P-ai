@@ -102,6 +102,19 @@ describe("AppMarkdownRenderer", () => {
     expect(html).toContain("E = mc^2");
   });
 
+  it("不传 isDark 时跟随当前主题，显式传了则以传入为准", async () => {
+    // 默认生成主题是暗色：没传 isDark 的调用点（技能页预览）不再落到 pai-md-light
+    expect(await renderMarkdown("正文")).toContain("pai-md-dark");
+
+    const app = createSSRApp({
+      render: () => h(AppMarkdownRenderer, { text: "正文", isDark: false }),
+    });
+    app.use(i18n);
+    const lightHtml = await renderToString(app);
+    expect(lightHtml).toContain("pai-md-light");
+    expect(lightHtml).not.toContain("pai-md-dark");
+  });
+
   it("行内代码里的文件路径渲染成可点链接，命令行不算", async () => {
     const html = await renderMarkdown("看 `src/features/chat/utils/local-link.ts:12` 与 `pnpm tauri dev`");
     expect(html).toContain('data-inline-code-link="true"');

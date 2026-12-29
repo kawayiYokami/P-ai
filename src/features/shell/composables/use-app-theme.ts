@@ -392,6 +392,11 @@ export function isDarkAppTheme(theme: string): boolean {
   return normalizedTheme === GENERATED_THEME_DARK_ID || DARK_APP_THEMES.has(normalizedTheme);
 }
 
+/** 当前生效主题是不是暗色；渲染组件没被显式传暗色标志时自己取这一份，免得每个调用点各算一份还会漏。 */
+export function useCurrentThemeIsDark() {
+  return computed(() => isDarkAppTheme(currentTheme.value));
+}
+
 export function useAppTheme() {
   const generatedThemeTokens = computed(() => generateGeneratedThemeTokens(generatedThemeControls.value));
   const generatedThemeTokensByMode = computed<Record<ThemeMode, GeneratedThemeTokens>>(() => ({

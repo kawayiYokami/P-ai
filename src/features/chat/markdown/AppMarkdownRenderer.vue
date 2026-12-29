@@ -3,12 +3,12 @@
     ref="rendererRootRef"
     v-bind="attrs"
     class="pai-md-renderer"
-    :class="[isDark ? 'pai-md-dark' : 'pai-md-light', variant === 'document' ? 'pai-md-document' : 'pai-md-chat']"
+    :class="[resolvedIsDark ? 'pai-md-dark' : 'pai-md-light', variant === 'document' ? 'pai-md-document' : 'pai-md-chat']"
     @click="emit('click', $event)"
   >
     <BlockRenderer
       :blocks="visibleBlocks"
-      :is-dark="isDark"
+      :is-dark="resolvedIsDark"
       :streaming="streaming"
       :local-image-base-path="localImageBasePath"
       :message-id="messageId"
@@ -25,6 +25,7 @@ import { looksLikeInlineCodeFileHref, normalizeLocalLinkHref, parseLocalFileRefe
 import { parseInlineSegments, normalizedTableRow, type MarkdownBlock, type InlineSegment } from "./parse-markdown";
 import { IncrementalMarkdownBlockParser, UNSTABLE_TAIL_BLOCKS } from "./incremental-markdown";
 import CodeBlock from "./CodeBlock";
+import { useCurrentThemeIsDark } from "../../shell/composables/use-app-theme";
 import LazyMarkdownImage from "./LazyMarkdownImage";
 import type { MarkdownImagePreviewPayload } from "./MarkdownImage";
 import { stableMarkdownRuntimeKey } from "./markdown-runtime-key";
@@ -61,7 +62,7 @@ defineOptions({
   inheritAttrs: false,
 });
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   text?: string;
   isDark?: boolean;
   streaming?: boolean;
@@ -69,13 +70,20 @@ const props = defineProps<{
   localImageBasePath?: string;
   /** 当前渲染所属消息 id：本地图片缓存据此判断「新消息首次带图」并校验文件修改时间。 */
   messageId?: string;
-}>();
+}>(), {
+  // 缺省留 undefined：区分「调用方显式说了明/暗」与「压根没传」，没传时跟随当前主题
+  isDark: undefined,
+});
 const emit = defineEmits<{
   (e: "click", event: MouseEvent): void;
   (e: "mathContextMenu", payload: { clientX: number; clientY: number; copyText: string }): void;
   (e: "openImagePreview", payload: MarkdownImagePreviewPayload): void;
 }>();
 const attrs = useAttrs();
+
+// 没显式传 isDark 时按当前主题自己判：暗色面板上不能用 github-light 的深色代码字
+const themeIsDark = useCurrentThemeIsDark();
+const resolvedIsDark = computed(() => props.isDark ?? themeIsDark.value);
 
 // 事件处理器必须是稳定引用：写成模板里的内联箭头，每次 render 都会生成新函数，
 // 子组件的 props 就被判定为变化而更新，块级边界会整片失效
