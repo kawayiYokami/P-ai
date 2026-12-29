@@ -113,22 +113,19 @@
     <Transition name="pai-config-content" mode="out-in">
       <!-- 二级菜单：技能详情视图 -->
       <div v-if="selectedSkill" :key="'detail-body-' + selectedSkill.path" class="h-manual grid gap-3 pb-8">
-        <!-- 技能信息卡片 -->
-        <div class="card bg-base-100 border border-base-300 card-sm">
-          <div class="card-header border-b border-base-300 px-4 py-2.5 flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-semibold uppercase tracking-wider opacity-80">{{ t("config.skill.metadata") }}</span>
-              <span v-if="selectedSkill.isBuiltin" class="badge badge-sm badge-neutral opacity-70 flex items-center gap-1">
-                <AppIcon name="lock" class="h-3 w-3" />
-                {{ t("config.skill.builtinReadonly") }}
-              </span>
-              <span v-if="selectedSkill.managed" class="badge badge-sm badge-neutral opacity-70">
-                {{ t("config.skill.managedTag") }}
-              </span>
-              <span v-else-if="isMetaDirty" class="badge badge-sm badge-warning">
-                {{ t("config.skill.modified") }}
-              </span>
-            </div>
+        <!-- 基本信息 -->
+        <ConfigGroup class="min-w-0" :title="t('config.skill.metadata')">
+          <template #actions>
+            <span v-if="selectedSkill.isBuiltin" class="badge badge-sm badge-neutral opacity-70 flex items-center gap-1">
+              <AppIcon name="lock" class="h-3 w-3" />
+              {{ t("config.skill.builtinReadonly") }}
+            </span>
+            <span v-if="selectedSkill.managed" class="badge badge-sm badge-neutral opacity-70">
+              {{ t("config.skill.managedTag") }}
+            </span>
+            <span v-else-if="isMetaDirty" class="badge badge-sm badge-warning">
+              {{ t("config.skill.modified") }}
+            </span>
             <button
               v-if="localFileSystemAvailable"
               class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
@@ -139,17 +136,18 @@
               <AppIcon name="folder-open" class="size-4" />
               <span>{{ t("config.skill.openFolder") }}</span>
             </button>
-          </div>
+          </template>
 
-          <div class="card-body p-4 gap-4">
+          <div class="flex flex-col gap-3 py-3">
             <!-- 托管技能：开关落在面板列表里是禁用态，这里说明为什么关不掉 -->
             <p v-if="selectedSkill.managed" class="text-xs opacity-60">
               {{ t("config.skill.managedHint") }}
             </p>
+
             <!-- 技能名称 -->
             <div class="flex flex-col gap-1.5">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold opacity-60 uppercase tracking-wider">{{ t("config.skill.name") }}</span>
+                <span class="text-xs font-medium opacity-70">{{ t("config.skill.name") }}</span>
                 <span v-if="!selectedSkill.isBuiltin && editingName !== selectedSkill.name" class="text-xs text-warning font-medium">{{ t("config.skill.modified") }}</span>
               </div>
               <!-- 非编辑状态：文本展示，点击就地进入编辑 -->
@@ -193,7 +191,7 @@
             <!-- 技能描述 -->
             <div class="flex flex-col gap-1.5">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold opacity-60 uppercase tracking-wider">{{ t("config.skill.description") }}</span>
+                <span class="text-xs font-medium opacity-70">{{ t("config.skill.description") }}</span>
                 <div class="flex items-center gap-2 font-mono">
                   <span v-if="!selectedSkill.isBuiltin && editingDescription !== selectedSkill.description" class="text-xs text-warning font-medium">{{ t("config.skill.modified") }}</span>
                   <span class="text-xs opacity-60">
@@ -242,110 +240,39 @@
               </div>
             </div>
           </div>
-        </div>
+        </ConfigGroup>
 
-        <!-- 附加文件列表卡片（仅在存在附加文件时显示） -->
-        <div v-if="(selectedSkill.additionalFiles || []).length > 0" class="card bg-base-100 border border-base-300 card-sm">
-          <div class="card-header border-b border-base-300 px-4 py-2.5 flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-semibold uppercase tracking-wider opacity-80">{{ t("config.skill.additionalFiles") }}</span>
-              <span class="badge badge-sm badge-neutral">
-                {{ (selectedSkill.additionalFiles || []).length }}
-              </span>
-            </div>
-          </div>
-          <div class="card-body p-3">
-            <div class="grid grid-cols-[repeat(auto-fill,16rem)] gap-2.5">
-              <div
-                v-for="file in selectedSkill.additionalFiles"
-                :key="file.relativePath"
-                class="flex items-center justify-between gap-2.5 rounded border border-base-300 bg-base-200/30 p-2.5 hover:bg-base-200/60 transition-colors"
-              >
-                <div class="flex items-center gap-2 min-w-0 flex-1">
-                  <AppIcon :name="getFileIcon(file.name)" class="h-4 w-4 shrink-0 text-primary opacity-80" />
-                  <div class="min-w-0 flex-1">
-                    <div class="text-xs font-medium truncate" :title="file.relativePath">
-                      {{ file.name }}
-                    </div>
-                    <div class="text-xs opacity-50 truncate font-mono" :title="file.relativePath">
-                      {{ file.relativePath }} · {{ formatFileSize(file.sizeBytes) }}
-                    </div>
-                  </div>
-                </div>
-                <div class="flex items-center gap-1 shrink-0">
-                  <button
-                    class="btn btn-md btn-ghost gap-1"
-                    type="button"
-                    :title="t('config.skill.viewFile')"
-                    @click="previewAdditionalFile(file)"
-                  >
-                    <AppIcon name="eye" class="size-4" />
-                    <span class="text-xs">{{ t("config.skill.viewFile") }}</span>
-                  </button>
-                  <button
-                    class="btn btn-md btn-ghost btn-circle"
-                    type="button"
-                    :title="t('common.copy')"
-                    @click="copySkillPath(file.relativePath)"
-                  >
-                    <AppIcon name="copy" class="size-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 正文展示与编辑卡片 -->
-        <div class="h-body card bg-base-100 border border-base-300 card-sm overflow-hidden">
-          <div class="card-header border-b border-base-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-semibold uppercase tracking-wider opacity-80">{{ t("config.skill.content") }}</span>
-              <span class="text-xs opacity-60 font-mono">
-                {{ t("config.skill.charCount", { count: (editingContent || '').length.toLocaleString() }) }}
-              </span>
-              <span v-if="selectedSkill.isBuiltin" class="badge badge-sm badge-neutral opacity-70">{{ t("config.skill.readonly") }}</span>
-              <span v-else-if="isContentDirty" class="badge badge-sm badge-warning">{{ t("config.skill.modified") }}</span>
-            </div>
-
-            <div class="flex items-center gap-2">
+        <!-- 正文与附加文件同属一个技能的内容，装在同一张卡里：选项卡在卡内顶部，中间一条分割线隔开 -->
+        <ConfigGroup class="h-body min-w-0" flush>
+          <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
               <!-- 仅自定义技能支持切换为纯文本编辑模式 -->
-              <div v-if="!selectedSkill.isBuiltin" class="join">
-                <button
-                  class="btn btn-md join-item"
-                  :class="contentMode === 'preview' ? 'btn-primary' : 'bg-base-100'"
-                  type="button"
-                  @click="contentMode = 'preview'"
-                >
-                  <AppIcon name="eye" class="size-4 mr-1" />
-                  <span class="text-xs">{{ t("config.skill.previewMarkdown") }}</span>
-                </button>
-                <button
-                  class="btn btn-md join-item"
-                  :class="contentMode === 'edit' ? 'btn-primary' : 'bg-base-100'"
-                  type="button"
-                  @click="contentMode = 'edit'"
-                >
-                  <AppIcon name="edit" class="size-4 mr-1" />
-                  <span class="text-xs">{{ t("config.skill.editText") }}</span>
-                </button>
-              </div>
-
-              <!-- 复制正文 -->
-              <button
-                class="btn btn-md btn-ghost gap-1.5"
-                type="button"
-                @click="copySkillContent"
-              >
-                <AppIcon name="check" v-if="copiedContent" class="size-4 text-success" />
-                <AppIcon name="copy" v-else class="size-4" />
-                <span class="text-xs">{{ copiedContent ? t("config.skill.copySuccess") : t("config.skill.copyAll") }}</span>
-              </button>
+              <PaiSegmentedControl
+                v-if="!selectedSkill.isBuiltin"
+                :model-value="contentMode"
+                :options="contentModeOptions"
+                size="sm"
+                :full-width="false"
+                surface-class="bg-base-200"
+                @update:model-value="contentMode = $event"
+              />
+              <span v-else class="badge badge-sm badge-neutral opacity-70">{{ t("config.skill.readonly") }}</span>
+              <span v-if="!selectedSkill.isBuiltin && isContentDirty" class="badge badge-sm badge-warning">{{ t("config.skill.modified") }}</span>
             </div>
+            <!-- 复制正文 -->
+            <button
+              class="btn btn-md btn-ghost shrink-0"
+              type="button"
+              :title="copiedContent ? t('config.skill.copySuccess') : t('config.skill.copyAll')"
+              @click="copySkillContent"
+            >
+              <AppIcon name="check" v-if="copiedContent" class="h-4 w-4 text-success" />
+              <AppIcon name="copy" v-else class="h-4 w-4" />
+            </button>
           </div>
 
           <!-- 模式一：Markdown 渲染预览 -->
-          <OverlayScrollArea v-if="contentMode === 'preview'" scroller-class="p-4 bg-base-100 max-h-[65vh]">
+          <OverlayScrollArea v-if="contentMode === 'preview'" scroller-class="px-4 pb-3.5 pt-0.5 bg-base-100 max-h-[65vh]">
             <AppMarkdownRenderer
               v-if="editingContent.trim()"
               :text="editingContent"
@@ -372,8 +299,62 @@
               <span>{{ t("config.skill.lineCount", { count: editingContent.split('\n').length.toLocaleString() }) }}</span>
             </div>
           </div>
-        </div>
 
+          <!-- 附加文件（仅在存在附加文件时显示） -->
+          <template v-if="(selectedSkill.additionalFiles || []).length > 0">
+            <div class="border-t border-base-300"></div>
+            <div class="px-2 pb-2 pt-2.5">
+              <div class="flex items-center gap-1.5 px-1.5 pb-1.5">
+                <span class="text-xs opacity-60">{{ t("config.skill.additionalFiles") }}</span>
+                <span class="rounded-full bg-base-200 px-1.5 text-[11px] leading-[18px] tabular-nums opacity-70">
+                  {{ (selectedSkill.additionalFiles || []).length }}
+                </span>
+              </div>
+              <div class="flex flex-col">
+                <div
+                  v-for="row in fileTreeRows"
+                  :key="row.key"
+                  class="flex items-center gap-2 rounded-lg py-1 pr-2 hover:bg-base-200/60 transition-colors"
+                  :data-skill-file-row="row.kind === 'dir' ? `dir:${row.name}` : `file:${row.name}`"
+                  :style="{ paddingLeft: `${row.depth * 18 + 8}px` }"
+                >
+                  <template v-if="row.kind === 'dir'">
+                    <button
+                      type="button"
+                      class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      :title="row.key"
+                      @click="toggleFileDir(row.key)"
+                    >
+                      <AppIcon
+                        name="chevron-right"
+                        class="size-3.5 shrink-0 opacity-50 transition-transform"
+                        :class="{ 'rotate-90': !row.collapsed }"
+                      />
+                      <AppIcon name="folder" class="size-4 shrink-0 opacity-60" />
+                      <span class="truncate text-xs">{{ row.name }}</span>
+                      <span class="shrink-0 text-[11px] tabular-nums opacity-50">{{ row.fileCount }} 个</span>
+                    </button>
+                  </template>
+                  <template v-else>
+                    <span class="min-w-0 flex-1 truncate text-xs" :title="row.file.relativePath">
+                      {{ row.name }}
+                    </span>
+                    <span class="shrink-0 font-mono text-[11px] opacity-50">{{ formatFileSize(row.file.sizeBytes) }}</span>
+                    <button
+                      class="btn btn-xs btn-ghost gap-1 shrink-0 text-base-content/60 hover:text-base-content"
+                      type="button"
+                      :title="t('config.skill.viewFile')"
+                      @click="previewAdditionalFile(row.file)"
+                    >
+                      <AppIcon name="eye" class="size-3.5" />
+                      <span class="text-xs">{{ t("config.skill.viewFile") }}</span>
+                    </button>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </template>
+        </ConfigGroup>
         <div v-if="statusText" class="text-xs" :class="statusError ? 'text-error' : 'opacity-60'">
           {{ statusText }}
         </div>
@@ -640,6 +621,7 @@ import { confirmDialog } from "../../../shared/services/confirm-dialog";
 import type { AppIconName } from "../../../shared/icons/icon-map";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import PaiTextarea from "../../../shared/components/PaiTextarea.vue";
+import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
 import {
   getTransportCapabilities,
   invokeTauri,
@@ -653,6 +635,7 @@ import {
 } from "../../../../services/tauri-api";
 import type { SkillFileItem, SkillListResult, SkillSummaryItem, WorkspaceLoadError } from "../../../../types/app";
 import { toErrorMessage } from "../../../../utils/error";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import SettingsPageShell from "../../components/SettingsPageShell.vue";
 import type { SettingsBreadcrumbItem } from "../../components/settings-breadcrumb-types";
 import AppMarkdownRenderer from "../../../chat/markdown/AppMarkdownRenderer.vue";
@@ -660,6 +643,7 @@ import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue"
 import { useUnsavedChangesGuard } from "../../composables/use-unsaved-changes-guard";
 import type { DirtyFieldDiff } from "../../composables/use-unsaved-changes-guard";
 import { formatDirtyValue } from "../../utils/dirty-field-diff";
+import { buildSkillFileTreeRows } from "../../utils/skill-file-tree";
 
 const { t } = useI18n();
 const unsavedGuard = useUnsavedChangesGuard();
@@ -719,7 +703,8 @@ const loadErrors = ref<WorkspaceLoadError[]>([]);
 const selectedSkillPath = ref<string | null>(null);
 const searchQuery = ref("");
 const copiedContent = ref(false);
-const copiedPath = ref(false);
+// 附加文件树里被展开的目录 key（相对路径）；默认全收起
+const expandedFileDirs = ref<Set<string>>(new Set());
 
 // 元数据编辑状态
 const isEditingName = ref(false);
@@ -731,6 +716,10 @@ const descTextareaRef = ref<HTMLTextAreaElement | null>(null);
 
 // 正文模式：预览 Markdown (preview) 或纯文本编辑 (edit)
 const contentMode = ref<"preview" | "edit">("preview");
+const contentModeOptions = computed(() => [
+  { value: "preview" as const, label: t("config.skill.previewMarkdown") },
+  { value: "edit" as const, label: t("config.skill.editText") },
+]);
 const editingContent = ref("");
 const textareaRef = ref<InstanceType<typeof PaiTextarea> | null>(null);
 
@@ -751,6 +740,18 @@ const selectedSkill = computed(() => {
   if (!selectedSkillPath.value) return null;
   return skills.value.find((v) => v.path === selectedSkillPath.value) ?? null;
 });
+
+// 附加文件按目录层级铺成树行；目录默认收起，切换技能时展开状态跟着丢掉，免得旧 key 影响新技能的目录
+const fileTreeRows = computed(() =>
+  buildSkillFileTreeRows(selectedSkill.value?.additionalFiles, expandedFileDirs.value),
+);
+
+function toggleFileDir(dirKey: string) {
+  const next = new Set(expandedFileDirs.value);
+  if (next.has(dirKey)) next.delete(dirKey);
+  else next.add(dirKey);
+  expandedFileDirs.value = next;
+}
 
 // 元数据是否修改
 const isMetaDirty = computed(() => {
@@ -846,6 +847,8 @@ async function selectSkill(path: string) {
     discardChanges();
   }
   selectedSkillPath.value = path;
+  expandedFileDirs.value = new Set();
+  setStatus("");
 }
 
 const togglingSkillName = ref<string | null>(null);
@@ -1091,19 +1094,6 @@ async function copySkillContent() {
   }
 }
 
-async function copySkillPath(path: string) {
-  if (!path) return;
-  try {
-    await writeTransportClipboardText(path);
-    copiedPath.value = true;
-    setTimeout(() => {
-      copiedPath.value = false;
-    }, 2000);
-  } catch (error) {
-    setStatus(`复制失败: ${toErrorMessage(error)}`, true);
-  }
-}
-
 function setStatus(text: string, isError = false) {
   statusText.value = text;
   statusError.value = isError;
@@ -1122,7 +1112,8 @@ async function reload() {
     if (selectedSkillPath.value && !skills.value.some((v) => v.path === selectedSkillPath.value)) {
       selectedSkillPath.value = null;
     }
-    setStatus(t("config.skill.loadedCount", { count: skills.value.length }));
+    // 「已加载 N 个 SKILL」说的是列表本身，技能详情页里不显示
+    setStatus(selectedSkillPath.value ? "" : t("config.skill.loadedCount", { count: skills.value.length }));
   } catch (error) {
     setStatus(`刷新失败: ${toErrorMessage(error)}`, true);
   } finally {

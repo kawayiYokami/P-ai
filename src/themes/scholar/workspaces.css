@@ -4,10 +4,9 @@
 :root[data-pai-theme="scholar"] [data-space] :is(.config-grid-auto-md,.config-grid-auto-sm)>[role=button]{background:linear-gradient(122deg,var(--zone),var(--mist) 76%);border:1px solid var(--h-edge);border-radius:16px 5px 16px 5px;box-shadow:inset 2px 0 var(--accent);min-width:0}
 :root[data-pai-theme="scholar"] [data-space] [role=button]:is(:hover,:focus-visible){border-color:var(--accent)}
 :root[data-pai-theme="scholar"] [data-space=skills] .h-manual{align-items:start;gap:16px}
-:root[data-pai-theme="scholar"] .h-manual>.card{min-width:0;border-radius:8px 14px 14px 8px;border-inline-start:3px double var(--accent);background:var(--leaf)}
-:root[data-pai-theme="scholar"] .h-manual .card-header{background:var(--night);color:var(--pearl);flex-wrap:wrap;gap:8px}
-:root[data-pai-theme="scholar"] .h-manual .card-header>div{flex-wrap:wrap;min-width:0}
-@container hspace (min-width:860px){:root[data-pai-theme="scholar"] .h-manual{grid-auto-rows:min-content;grid-template-columns:minmax(265px,32%) minmax(0,1fr)}:root[data-pai-theme="scholar"] .h-manual>.h-body{grid-column:2;grid-row:1/span 3;min-height:360px}:root[data-pai-theme="scholar"] .h-manual>.card:not(.h-body){grid-column:1}}
+:root[data-pai-theme="scholar"] .h-manual>.pai-theme-config{min-width:0}
+:root[data-pai-theme="scholar"] .h-manual>.pai-theme-config>.rounded-xl,:root[data-pai-theme="scholar"] .h-manual>.h-body{min-width:0;border-radius:8px 14px 14px 8px;border-inline-start:3px double var(--accent);background:var(--leaf)}
+@container hspace (min-width:860px){:root[data-pai-theme="scholar"] .h-manual{grid-auto-rows:min-content;grid-template-columns:minmax(265px,32%) minmax(0,1fr)}:root[data-pai-theme="scholar"] .h-manual>.h-body{grid-column:2;grid-row:1/span 3;min-height:360px}:root[data-pai-theme="scholar"] .h-manual>.pai-theme-config:not(.h-body){grid-column:1}}
 :root[data-pai-theme="scholar"] [data-space=mcp] .pai-theme-config>header:has(.badge){padding:10px 12px;align-items:center;flex-direction:row;flex-wrap:wrap}
 :root[data-pai-theme="scholar"] [data-space=mcp] .pai-theme-config:has(header .badge){display:block}
 :root[data-pai-theme="scholar"] [data-space] .pai-theme-config>header>div{max-width:100%;flex-wrap:wrap}
