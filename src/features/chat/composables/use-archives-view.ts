@@ -116,6 +116,13 @@ export function useArchivesView(options: UseArchivesViewOptions) {
   const selectedRemoteImContactBlockId = ref<number | null>(null);
   const remoteImHasPrevBlock = ref(false);
   const remoteImHasNextBlock = ref(false);
+  // 四组列表各自的加载态：切 tab 时先出加载动画，别让还没回来的空列表显示成「暂无会话」
+  const unarchivedLoading = ref(false);
+  const delegateLoading = ref(false);
+  const remoteImLoading = ref(false);
+  // 远程联系人消息是列表回来之后再异步拉的，右侧要等它回来才算加载完
+  const remoteImMessagesLoading = ref(false);
+  const archiveLoading = ref(false);
   const { isNewerOverviewServerTime } = useChatConversationOverviewUtils();
   let lastOverviewSyncAt = "";
 
@@ -178,6 +185,7 @@ export function useArchivesView(options: UseArchivesViewOptions) {
   }
 
   async function loadUnarchivedConversations() {
+    unarchivedLoading.value = true;
     try {
       unarchivedConversations.value = await invokeTauri<UnarchivedConversationSummary[]>("conversation.overview.list");
       if (unarchivedConversations.value.length === 0) {
@@ -195,6 +203,8 @@ export function useArchivesView(options: UseArchivesViewOptions) {
       await selectUnarchivedConversation(targetId);
     } catch (e) {
       options.setStatusError("status.loadMessagesFailed", e);
+    } finally {
+      unarchivedLoading.value = false;
     }
   }
 
@@ -281,6 +291,7 @@ export function useArchivesView(options: UseArchivesViewOptions) {
   }
 
   async function loadDelegateConversations() {
+    delegateLoading.value = true;
     try {
       delegateConversations.value = await invokeTauri<DelegateConversationSummary[]>("delegate.conversations.list");
       if (delegateConversations.value.length === 0) {
@@ -298,10 +309,13 @@ export function useArchivesView(options: UseArchivesViewOptions) {
       await selectDelegateConversation(targetId);
     } catch (e) {
       options.setStatusError("status.loadMessagesFailed", e);
+    } finally {
+      delegateLoading.value = false;
     }
   }
 
   async function loadArchives() {
+    archiveLoading.value = true;
     await Promise.all([
       loadUnarchivedConversations(),
       loadDelegateConversations(),
@@ -324,6 +338,8 @@ export function useArchivesView(options: UseArchivesViewOptions) {
       await selectArchive(targetId);
     } catch (e) {
       options.setStatusError("status.loadArchivesFailed", e);
+    } finally {
+      archiveLoading.value = false;
     }
   }
 
@@ -336,6 +352,7 @@ export function useArchivesView(options: UseArchivesViewOptions) {
     const previousHasNext = remoteImHasNextBlock.value;
     // 先更新高亮，避免等待消息加载导致左侧选中反馈卡顿。
     selectedRemoteImContactId.value = contactId;
+    remoteImMessagesLoading.value = true;
     try {
       const page = await invokeTauri<ArchiveBlockPage>("remoteIm.conversation.blockPage", {
         input: { contactId },
@@ -353,6 +370,8 @@ export function useArchivesView(options: UseArchivesViewOptions) {
       remoteImHasPrevBlock.value = previousHasPrev;
       remoteImHasNextBlock.value = previousHasNext;
       options.setStatusError("status.loadMessagesFailed", e);
+    } finally {
+      remoteImMessagesLoading.value = false;
     }
   }
 
@@ -387,6 +406,7 @@ export function useArchivesView(options: UseArchivesViewOptions) {
   }
 
   async function loadRemoteImContactConversations() {
+    remoteImLoading.value = true;
     try {
       const previousSelectedId = selectedRemoteImContactId.value;
       remoteImContactConversations.value =
@@ -411,6 +431,8 @@ export function useArchivesView(options: UseArchivesViewOptions) {
       void selectRemoteImContactConversation(targetId);
     } catch (e) {
       options.setStatusError("status.loadMessagesFailed", e);
+    } finally {
+      remoteImLoading.value = false;
     }
   }
 
@@ -737,6 +759,11 @@ export function useArchivesView(options: UseArchivesViewOptions) {
     selectedDelegateBlockId,
     delegateHasPrevBlock,
     delegateHasNextBlock,
+    unarchivedLoading,
+    delegateLoading,
+    remoteImLoading,
+    remoteImMessagesLoading,
+    archiveLoading,
     remoteImContactConversations,
     remoteImContactBlocks,
     remoteImContactMessages,

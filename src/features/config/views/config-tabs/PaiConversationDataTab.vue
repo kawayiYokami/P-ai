@@ -108,7 +108,14 @@
                 </DropdownMenuRoot>
               </ListboxItem>
               <div
-                v-if="activeListItems.length === 0"
+                v-if="activeTabLoading && activeListItems.length === 0"
+                class="flex flex-1 flex-col items-center justify-center gap-2 px-3 py-6 text-center"
+              >
+                <span class="loading loading-spinner loading-sm text-base-content/50"></span>
+                <span class="text-xs text-base-content/60">{{ t("common.loading") }}</span>
+              </div>
+              <div
+                v-else-if="activeListItems.length === 0"
                 class="flex flex-1 flex-col items-center justify-center gap-1.5 px-3 py-6 text-center"
               >
                 <AppIcon name="inbox" class="size-6 text-base-content/45" />
@@ -150,7 +157,14 @@
               </div>
 
               <div
-                v-if="visibleMessages.length === 0"
+                v-if="(activeTabLoading || activeMessagesLoading) && visibleMessages.length === 0"
+                class="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-12 text-center"
+              >
+                <span class="loading loading-spinner loading-sm text-base-content/50"></span>
+                <div class="text-xs text-base-content/60">{{ t("common.loading") }}</div>
+              </div>
+              <div
+                v-else-if="visibleMessages.length === 0"
                 class="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-12 text-center"
               >
                 <AppIcon name="inbox" class="size-8 text-base-content/45" />
@@ -419,6 +433,22 @@ function onConversationDataTabChange(key: string) {
   viewMode.value = key as ConversationDataViewMode;
 }
 
+// 当前 tab 那组列表还在加载时，占位显示加载动画，别让还没回来的空列表显示成「暂无会话」
+const activeTabLoading = computed(() =>
+  viewMode.value === "current"
+    ? unarchivedLoading.value
+    : viewMode.value === "delegate"
+      ? delegateLoading.value
+      : viewMode.value === "remoteIm"
+        ? remoteImLoading.value
+        : archiveLoading.value,
+);
+
+// 远程联系人的消息比列表晚到：列表已就位、消息还在拉时，右侧同样要显示加载动画
+const activeMessagesLoading = computed(() =>
+  viewMode.value === "remoteIm" ? remoteImMessagesLoading.value : false,
+);
+
 function setStatus(text: string) {
   props.setStatusAction(text);
 }
@@ -435,6 +465,7 @@ const {
   selectedArchiveBlockId,
   archiveHasPrevBlock,
   archiveHasNextBlock,
+  archiveLoading,
   unarchivedConversations,
   unarchivedBlocks,
   unarchivedMessages,
@@ -449,6 +480,10 @@ const {
   selectedDelegateBlockId,
   delegateHasPrevBlock,
   delegateHasNextBlock,
+  unarchivedLoading,
+  delegateLoading,
+  remoteImLoading,
+  remoteImMessagesLoading,
   remoteImContactConversations,
   remoteImContactBlocks,
   remoteImContactMessages,
