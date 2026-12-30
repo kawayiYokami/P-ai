@@ -58,6 +58,7 @@ export function useSimpleSetup() {
     modelConnectionResult,
     testModelConnection,
     refreshCustomModels,
+    syncCustomModelCapabilities,
   } = useQuickModelSetup({ draft, errorText, statusText });
 
   const languageOptions = [
@@ -188,6 +189,8 @@ export function useSimpleSetup() {
       config.hotkey = draft.hotkey.trim() || "Alt+·";
       config.recordHotkey = draft.recordHotkey.trim() || "CapsLock";
       config.uiLanguage = draft.uiLanguage;
+      // 老草稿或未刷新过能力的候选模型，保存前补齐能力识别结果
+      await syncCustomModelCapabilities();
       applyLlmDraftToConfig(config, draft, t("simpleSetup.providerName"));
       await saveChatSettingsOnly();
       await saveConfigOnly();

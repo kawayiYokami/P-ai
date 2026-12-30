@@ -70,6 +70,7 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
     modelConnectionResult,
     testModelConnection,
     refreshCustomModels,
+    syncCustomModelCapabilities,
   } = useQuickModelSetup({ draft, errorText, statusText });
 
   const canAdvance = computed(() => (
@@ -127,6 +128,7 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
         expert: { ...draft.models.expert },
       },
       customModelOptions: [...draft.customModelOptions],
+      customModelCapabilities: { ...draft.customModelCapabilities },
     };
   }
 
@@ -142,6 +144,10 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
     errorText.value = "";
     statusText.value = "";
     try {
+      // 模型页保存前补齐能力识别结果，避免首次引导生成的模型能力全为关闭
+      if (page.id === "models") {
+        await syncCustomModelCapabilities();
+      }
       const result = await submitFirstLaunchPage(
         page.id,
         {

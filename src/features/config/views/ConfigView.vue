@@ -437,6 +437,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import type { ModelRefreshOptions } from "../utils/model-catalog";
 import type { ApiConfigItem, ApiProviderConfigItem, AppConfig, ChatSettingsPatch, ConversationApiSettingsPatch, ImageGenerationResult, PersonaProfile, ToolLoadStatus } from "../../../types/app";
 import { invokeTauri, readTransportChatImage } from "../../../services/tauri-api";
 import type { GeneratedThemeControls, GeneratedThemeTokens, ThemeMode, ThemeModeKind, ThemeSourceKind } from "../../shell/theme/theme-types";
@@ -667,7 +668,7 @@ const emit = defineEmits<{
   (e: "setPresetTheme", side: ThemeMode, value: string): void;
   (e: "updateGeneratedThemeControls", value: Partial<GeneratedThemeControls>): void;
   (e: "resetGeneratedTheme"): void;
-  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: { silent?: boolean; onModels?: (models: string[]) => void; onFinish?: () => void }): void;
+  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: ModelRefreshOptions): void;
   (e: "openMemoryViewer"): void;
   (e: "addApiConfig"): void;
   (e: "addPersona"): void;

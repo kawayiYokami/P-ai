@@ -2,7 +2,12 @@ import { reactive, ref, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { invokeTauri } from "../../../services/tauri-api";
 import { normalizeApiRequestFormat } from "../utils/api-request-format";
-import { SIMPLE_MODEL_CARDS, type SimpleModelCard, type SimpleSetupDraft } from "./quick-setup-provider";
+import { loadModelMetadata, modelRecommendation, refreshModelCatalog, type ModelMetadata } from "../utils/model-catalog";
+import {
+  SIMPLE_MODEL_CARDS,
+  type SimpleModelCard,
+  type SimpleSetupDraft,
+} from "./quick-setup-provider";
 
 export interface QuickModelConnectionResult {
   success: boolean;
@@ -32,6 +37,19 @@ export function useQuickModelSetup(options: {
     quick: null,
     expert: null,
   });
+
+  function cacheRecommendations(metadata: Map<string, ModelMetadata>) {
+    for (const [name, capability] of metadata) {
+      if (capability.metadataFound) draft.customModelCapabilities[name] = modelRecommendation(capability);
+    }
+  }
+
+  async function syncCustomModelCapabilities() {
+    const baseUrl = draft.customBaseUrl.trim();
+    const requestFormat = normalizeApiRequestFormat(draft.customRequestFormat);
+    const missing = [...new Set(draft.customModelOptions.filter((name) => !draft.customModelCapabilities[name]))];
+    if (baseUrl && missing.length) cacheRecommendations(await loadModelMetadata({ baseUrl, requestFormat }, missing));
+  }
 
   async function testModelConnection(card: SimpleModelCard) {
     const baseUrl = draft.customBaseUrl.trim();
@@ -102,17 +120,12 @@ export function useQuickModelSetup(options: {
     errorText.value = "";
     statusText.value = "";
     try {
-      const models = await invokeTauri<string[]>("refresh_models", {
-        input: {
-          baseUrl,
-          apiKey,
-          requestFormat: draft.customRequestFormat,
-          providerId: null,
-          codexAuthMode: "read_local",
-          codexLocalAuthPath: "~/.codex/auth.json",
-        },
+      const { names: fetchedModels, metadata } = await refreshModelCatalog({
+        baseUrl, apiKey, requestFormat: normalizeApiRequestFormat(draft.customRequestFormat),
+        providerId: null, codexAuthMode: "read_local", codexLocalAuthPath: "~/.codex/auth.json",
       });
-      const fetchedModels = (models || []).map((value) => String(value || "").trim()).filter(Boolean);
+      draft.customModelCapabilities = {};
+      cacheRecommendations(metadata);
       draft.customModelOptions = fetchedModels;
       // 获取即设置：槽位为空或已不在列表里的模型，用列表首个模型补上；已有且仍在列表里的选择保留
       const fallbackModel = fetchedModels[0] || "";
@@ -139,5 +152,6 @@ export function useQuickModelSetup(options: {
     modelConnectionResult,
     testModelConnection,
     refreshCustomModels,
+    syncCustomModelCapabilities,
   };
 }

@@ -69,8 +69,15 @@ describe("useConfigRuntime refreshModels", () => {
     invokeTauriMock.mockReset();
   });
 
-  it("拉取成功后把清洗后的模型名交给 onModels，并调用 onFinish", async () => {
-    invokeTauriMock.mockResolvedValue([" gpt-a ", "", "gpt-b"]);
+  it("拉取成功后把去重的模型名和对应能力交给 onModels，并调用 onFinish", async () => {
+    invokeTauriMock.mockImplementation(async (command, args) => {
+      if (command === "refresh_models") return [" gpt-a ", "", "gpt-b", "gpt-a"];
+      if (command === "fetch_model_metadata") {
+        const input = args?.input as { model: string };
+        return { found: true, enableImage: input.model === "gpt-a" };
+      }
+      throw new Error(`unexpected command: ${command}`);
+    });
     const { runtime, refreshingModels } = createRuntime();
     const provider = createProvider();
     const onModels = vi.fn();
@@ -78,7 +85,14 @@ describe("useConfigRuntime refreshModels", () => {
 
     await runtime.refreshModels(provider, { onModels, onFinish });
 
-    expect(onModels).toHaveBeenCalledWith(["gpt-a", "gpt-b"]);
+    expect(onModels).toHaveBeenCalledWith({
+      names: ["gpt-a", "gpt-b"],
+      metadata: new Map([
+        ["gpt-a", expect.objectContaining({ enableImage: true })],
+        ["gpt-b", expect.objectContaining({ enableImage: false })],
+      ]),
+    });
+    expect(invokeTauriMock).toHaveBeenCalledTimes(3);
     expect(onFinish).toHaveBeenCalledTimes(1);
     expect(provider.cachedModelOptions).toEqual(["gpt-a", "gpt-b"]);
     expect(refreshingModels.value).toBe(false);

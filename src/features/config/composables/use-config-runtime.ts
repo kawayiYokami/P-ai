@@ -1,3 +1,4 @@
+import { refreshModelCatalog, type ModelCatalog, type ModelRefreshOptions } from "../utils/model-catalog";
 import type { ComputedRef, Ref } from "vue";
 import { watch } from "vue";
 import { invokeTauri, syncTransportTrayIcon } from "../../../services/tauri-api";
@@ -126,13 +127,7 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
    */
   async function refreshModels(
     target?: ApiProviderConfigItem | null,
-    refreshOptions?: {
-      silent?: boolean;
-      /** 拉取成功后拿到清洗过的模型名列表（用于「获取并设置全部模型」） */
-      onModels?: (models: string[]) => void;
-      /** 无论成功、失败还是提前返回都会调用，供调用方收掉自己的加载态 */
-      onFinish?: () => void;
-    },
+    refreshOptions?: ModelRefreshOptions,
   ) {
     const silent = refreshOptions?.silent === true;
     const provider = target ?? options.selectedApiProvider.value;
@@ -168,20 +163,15 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
         throw new Error("API Key 为空，无法刷新模型列表。");
       }
       const errors: string[] = [];
-      let models: string[] | null = null;
+      let catalog: ModelCatalog | null = null;
       for (const apiKey of candidateApiKeys) {
         try {
-          models = await invokeTauri<string[]>("refresh_models", {
-            input: {
-              loginProvider: provider.loginProvider === "grok" ? "grok" : "",
-              baseUrl: effectiveBaseUrl,
-              apiKey,
-              requestFormat: effectiveRequestFormat,
-              providerId: String(provider.id || "").trim() || null,
-              codexAuthMode: effectiveCodexAuthMode,
-              codexLocalAuthPath: effectiveCodexLocalAuthPath,
-            },
-          });
+          catalog = await refreshModelCatalog({
+            loginProvider: provider.loginProvider === "grok" ? "grok" : "",
+            baseUrl: effectiveBaseUrl, apiKey, requestFormat: effectiveRequestFormat,
+            providerId: String(provider.id || "").trim() || null,
+            codexAuthMode: effectiveCodexAuthMode, codexLocalAuthPath: effectiveCodexLocalAuthPath,
+          }, refreshOptions?.onModels ? "full" : "names");
           break;
         } catch (error) {
           const err = error instanceof Error ? error : new Error(String(error));
@@ -194,7 +184,7 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
           );
         }
       }
-      if (!models) {
+      if (!catalog) {
         if (silent) return;
         throw new Error(
           [
@@ -203,7 +193,7 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
           ].join("\n\n"),
         );
       }
-      const normalizedModels = models.map((m) => m.trim()).filter(Boolean);
+      const normalizedModels = catalog.names;
       const prevModels = Array.isArray(provider.cachedModelOptions) ? provider.cachedModelOptions : [];
       const changed = normalizedModels.length !== prevModels.length
         || normalizedModels.some((item, index) => item !== prevModels[index]);
@@ -213,7 +203,7 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
       if (!silent) {
         options.setStatus(options.t("status.modelListRefreshed", { count: normalizedModels.length }), "success");
       }
-      refreshOptions?.onModels?.(normalizedModels);
+      refreshOptions?.onModels?.(catalog);
     } catch (e) {
       if (!silent) {
         const err = String(e);

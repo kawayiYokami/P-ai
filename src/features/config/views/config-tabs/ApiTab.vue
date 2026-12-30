@@ -158,7 +158,7 @@
               />
             </label>
             <button class="btn btn-sm" type="button" :class="{ loading: fetchingAllModels }"
-              :disabled="fetchingAllModels || props.refreshingModels" @click="fetchAndSetAllModels">
+              :disabled="fetchingAllModels || props.refreshingModels" @click="refreshProviderModels('all')">
               <AppIcon v-if="!fetchingAllModels" name="download" class="size-4" />
               <span>{{ fetchingAllModels ? t("config.api.fetchingModels") : t("config.api.fetchAndSetAllModels") }}</span>
             </button>
@@ -169,7 +169,7 @@
               :aria-label="t('config.api.refreshModels')"
               :class="{ loading: props.refreshingModels && !fetchingAllModels }"
               :disabled="props.refreshingModels || fetchingAllModels"
-              @click="emit('refreshModels', selectedProvider)"
+              @click="refreshProviderModels('existing')"
             >
               <AppIcon v-if="!(props.refreshingModels && !fetchingAllModels)" name="refresh-cw" class="size-4" />
             </button>
@@ -523,7 +523,8 @@ import {
   formatEndpointDisplay,
   reasoningEffortsForRequestFormat,
 } from "../../utils/api-config-display";
-import { buildModelCapability, capabilityHasContextWindow, type ModelCapabilitySnapshot } from "../../utils/model-capability";
+import { fetchModelMetadata, modelRecommendation, recommendedContextWindow, type ModelMetadata, type ModelRefreshOptions } from "../../utils/model-catalog";
+import { capabilityHasContextWindow, type ModelCapabilitySnapshot } from "../../utils/model-capability";
 import {
   AUTO_CONTEXT_WINDOW_TOKENS,
   buildDraftGroups,
@@ -540,22 +541,6 @@ type ApiCapability = "text" | "voice" | "embedding" | "rerank";
 type ApiTopTab = ApiCapability | "imageGeneration" | "searchEngines";
 
 type ProtocolOption = { value: ApiRequestFormat; label: string; loginProvider?: "grok" };
-type FetchModelMetadataResult = {
-  found: boolean;
-  fuzzyMatch?: boolean | null;
-  providerName?: string | null;
-  providerApi?: string | null;
-  matchedModelId?: string | null;
-  contextWindowTokens?: number | null;
-  maxOutputTokens?: number | null;
-  enableImage?: boolean | null;
-  enableVideo?: boolean | null;
-  enableTools?: boolean | null;
-  enableAudio?: boolean | null;
-  reasoning?: boolean | null;
-  reasoningEffortOptions?: string[] | null;
-  documentationUrl?: string | null;
-};
 type ModelCapabilityLimits = Partial<ModelCapabilitySnapshot> & {
   metadataFound?: boolean;
 };
@@ -582,7 +567,6 @@ type ImageGenerationTabPublicInstance = {
 };
 
 const SLIDER_CONTEXT_MIN = 16_000;
-const AUTO_CONTEXT_WINDOW_SMALL_MODEL_THRESHOLD = 200_000;
 const FALLBACK_CONTEXT_WINDOW_MAX = 2_000_000;
 const DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex";
 const DEFAULT_CODEX_AUTH_MODE: CodexAuthMode = "read_local";
@@ -608,7 +592,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   // 携带详情页认定的当前供应商：刷新只认它，不依赖配置里的全局模型字段，
   // 否则供应商删光模型（端点被置空）后刷新会误判「未选中供应商」。
-  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: { silent?: boolean; onModels?: (models: string[]) => void; onFinish?: () => void }): void;
+  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: ModelRefreshOptions): void;
 }>();
 
 const { t } = useI18n();
@@ -1927,10 +1911,9 @@ function addModelCard() {
 const fetchingAllModels = ref(false);
 
 /** 获取并设置全部模型：用拉回来的模型名清空当前草稿里的模型卡并逐条重建。 */
-function applyAllFetchedModels(modelNames: string[]) {
+function applyAllFetchedModels(names: string[]) {
   const provider = selectedProvider.value;
   if (!provider) return;
-  const names = Array.from(new Set(modelNames.map((name) => String(name || "").trim()).filter(Boolean)));
   if (names.length === 0) {
     props.setStatusAction(t("status.modelListEmpty"), "error");
     return;
@@ -1950,17 +1933,33 @@ function applyAllFetchedModels(modelNames: string[]) {
   props.setStatusAction(t("status.modelListAppliedAll", { count: names.length }), "success");
 }
 
-function fetchAndSetAllModels() {
+function refreshProviderModels(scope: "existing" | "all") {
   const provider = selectedProvider.value;
   if (!provider || fetchingAllModels.value) return;
-  fetchingAllModels.value = true;
+  fetchingAllModels.value = scope === "all";
   emit("refreshModels", provider, {
-    onModels: (models) => {
-      applyAllFetchedModels(models);
+    onModels: ({ names, metadata }) => {
+      if (selectedProvider.value !== provider) return;
+      if (scope === "all") {
+        applyAllFetchedModels(names);
+        if (!names.length) return;
+        cancelMetadataSyncDebounce();
+        void refreshResolvedAdaptersForSelectedProvider();
+      }
+      modelCapabilityByModel.value = { ...modelCapabilityByModel.value, ...Object.fromEntries(metadata) };
+      for (const group of draftModelGroups.value) {
+        const card = group.primary;
+        const name = modelNameOf(card);
+        const capability = metadata.get(name);
+        if (!capability) continue;
+        lastAppliedModelByGroupUid.set(group.uid, name);
+        // 普通刷新保留已调整的能力和窗口。
+        if (scope === "existing" && (card.enableImage || card.enableAudio || card.enableVideo
+          || card.enableTools === false || card.contextWindowTokens !== AUTO_CONTEXT_WINDOW_TOKENS)) continue;
+        applyModelMetadataRecommendations(group, capability);
+      }
     },
-    onFinish: () => {
-      fetchingAllModels.value = false;
-    },
+    onFinish: () => { fetchingAllModels.value = false; },
   });
 }
 
@@ -1988,18 +1987,10 @@ function contextWindowMax(group: DraftModelGroup): number {
   return Math.max(SLIDER_CONTEXT_MIN, Math.min(FALLBACK_CONTEXT_WINDOW_MAX, Math.round(raw)));
 }
 
-function autoContextWindowTokens(group: DraftModelGroup): number {
-  const contextMax = contextWindowMax(group);
-  if (contextMax < AUTO_CONTEXT_WINDOW_SMALL_MODEL_THRESHOLD) {
-    return contextMax;
-  }
-  return Math.min(AUTO_CONTEXT_WINDOW_TOKENS, contextMax);
-}
-
 function applyAutoContextWindowTokens(group: DraftModelGroup) {
   // 嵌入/重排等能力没有这个参数，不要去算，算了就会变成脏
   if (!selectedCapabilityHasContextWindow()) return;
-  group.primary.contextWindowTokens = autoContextWindowTokens(group);
+  group.primary.contextWindowTokens = recommendedContextWindow(contextWindowMax(group));
 }
 
 function clampModelCardValues(group: DraftModelGroup) {
@@ -2063,15 +2054,8 @@ type SyncModelMetadataOptions = {
   applyRecommendedCapabilities?: boolean;
 };
 
-function applyModelMetadataRecommendations(group: DraftModelGroup, capability: ModelCapabilityLimits) {
-  const modelCard = group.primary;
-  if (capability.metadataFound !== true) return;
-  applyAutoContextWindowTokens(group);
-  if (selectedCapability.value !== "text") return;
-  if (typeof capability.enableImage === "boolean") modelCard.enableImage = capability.enableImage;
-  if (typeof capability.enableAudio === "boolean") modelCard.enableAudio = capability.enableAudio;
-  if (typeof capability.enableVideo === "boolean") modelCard.enableVideo = capability.enableVideo;
-  if (typeof capability.enableTools === "boolean") modelCard.enableTools = capability.enableTools;
+function applyModelMetadataRecommendations(group: DraftModelGroup, capability: ModelMetadata) {
+  if (selectedCapability.value === "text") Object.assign(group.primary, modelRecommendation(capability));
 }
 
 function syncModelMetadata(group: DraftModelGroup, options: SyncModelMetadataOptions = {}): Promise<void> {
@@ -2100,38 +2084,8 @@ async function runModelMetadataSync(group: DraftModelGroup, options: SyncModelMe
         [model]: adapter,
       };
     }
-    const metadata = await invokeTauri<FetchModelMetadataResult>("fetch_model_metadata", {
-      input: {
-        requestFormat: provider.requestFormat,
-        model,
-        baseUrl: provider.baseUrl,
-      },
-    });
-    const nextCapability: ModelCapabilityLimits = metadata?.found
-      ? {
-          metadataFound: true,
-          fuzzyMatch: metadata.fuzzyMatch === true,
-          providerName: String(metadata.providerName || "").trim() || undefined,
-          providerApi: String(metadata.providerApi || "").trim() || undefined,
-          ...buildModelCapability({
-            metadataFound: true,
-            contextWindowTokens: metadata.contextWindowTokens,
-            maxOutputTokens: metadata.maxOutputTokens,
-            enableImage: metadata.enableImage,
-            enableVideo: metadata.enableVideo,
-            enableAudio: metadata.enableAudio,
-            enableTools: metadata.enableTools,
-            documentationUrl: metadata.documentationUrl,
-            reasoning: metadata.reasoning,
-            reasoningEffortOptions: metadata.reasoningEffortOptions,
-          }),
-        }
-      : {
-          metadataFound: false,
-          ...buildModelCapability({
-            metadataFound: false,
-          }),
-        };
+    const nextCapability = await fetchModelMetadata(provider, model);
+    if (selectedProvider.value !== provider || modelNameOf(modelCard) !== model) return;
     modelCapabilityByModel.value = {
       ...modelCapabilityByModel.value,
       [modelCard.model]: nextCapability,

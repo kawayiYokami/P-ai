@@ -1,3 +1,4 @@
+import type { ModelRecommendation } from "../utils/model-catalog";
 import type {
   ApiConfigItem,
   ApiModelConfigItem,
@@ -18,6 +19,8 @@ export interface SimpleSetupDraft {
   models: Record<SimpleModelCard, ApiModelConfigItem>;
   /** 刷新模型列表后拉到的候选模型 */
   customModelOptions: string[];
+  /** 按模型名缓存识别出的能力，供生成模型定义时写入 */
+  customModelCapabilities: Record<string, ModelRecommendation>;
   uiLanguage: AppConfig["uiLanguage"];
   hotkey: string;
   recordHotkey: string;
@@ -89,6 +92,7 @@ export function defaultSimpleSetupDraft(): SimpleSetupDraft {
       expert: createDraftModelCard(""),
     },
     customModelOptions: [],
+    customModelCapabilities: {},
     uiLanguage: "zh-CN",
     hotkey: "Alt+·",
     recordHotkey: "CapsLock",
@@ -122,6 +126,23 @@ export function parseSimpleSetupDraft(raw: unknown): SimpleSetupDraft | null {
   const customModels = obj.customModelOptions;
   if (Array.isArray(customModels)) {
     draft.customModelOptions = customModels.map((value) => String(value || "").trim()).filter(Boolean);
+  }
+  const customCapabilities = obj.customModelCapabilities;
+  if (customCapabilities && typeof customCapabilities === "object") {
+    for (const [rawName, rawCapability] of Object.entries(customCapabilities as Record<string, unknown>)) {
+      const name = String(rawName || "").trim();
+      if (!name || !rawCapability || typeof rawCapability !== "object") continue;
+      const source = rawCapability as Record<string, unknown>;
+      const capability: ModelRecommendation = {};
+      if (typeof source.enableImage === "boolean") capability.enableImage = source.enableImage;
+      if (typeof source.enableAudio === "boolean") capability.enableAudio = source.enableAudio;
+      if (typeof source.enableVideo === "boolean") capability.enableVideo = source.enableVideo;
+      if (typeof source.enableTools === "boolean") capability.enableTools = source.enableTools;
+      if (typeof source.contextWindowTokens === "number" && Number.isFinite(source.contextWindowTokens)) {
+        capability.contextWindowTokens = source.contextWindowTokens;
+      }
+      if (Object.keys(capability).length > 0) draft.customModelCapabilities[name] = capability;
+    }
   }
   const lang = String(obj.uiLanguage || "");
   if (lang === "zh-CN" || lang === "zh-TW" || lang === "en-US") draft.uiLanguage = lang;
@@ -193,7 +214,7 @@ export function isSimpleSetupDraftComplete(draft: SimpleSetupDraft): boolean {
 
 /**
  * 按草稿构建自定义供应商与模型端点。
- * 思考等级只由请求协议决定；多模态能力固定关闭，两个槽位同模型时合并成一个端点。
+ * 思考等级只由请求协议决定；模型能力取自动识别并缓存在草稿里的结果，两个槽位同模型时合并成一个端点。
  */
 export function buildProviderAndEndpoints(
   draft: SimpleSetupDraft,
@@ -220,18 +241,23 @@ export function buildProviderAndEndpoints(
   }
   const models: ApiProviderConfigItem["models"] = cachedModelOptions.map((name) => {
     const slot = slotByModelName.get(name);
+    const capability = draft.customModelCapabilities[name] || {};
+    const contextWindowTokens = typeof capability.contextWindowTokens === "number"
+      && Number.isFinite(capability.contextWindowTokens)
+      ? Math.round(capability.contextWindowTokens)
+      : 256000;
     return {
       model: name,
       displayName: String(slot?.displayName || "").trim() || undefined,
       deprecated: false,
-      enableImage: false,
-      enableAudio: false,
-      enableVideo: false,
-      enableTools: enableText,
+      enableImage: capability.enableImage === true,
+      enableAudio: capability.enableAudio === true,
+      enableVideo: capability.enableVideo === true,
+      enableTools: enableText && capability.enableTools !== false,
       reasoningEfforts: [...reasoningEfforts],
       temperature: 1,
       customTemperatureEnabled: false,
-      contextWindowTokens: 256000,
+      contextWindowTokens,
       customMaxOutputTokensEnabled: false,
       maxOutputTokens: 4096,
     };
@@ -244,10 +270,10 @@ export function buildProviderAndEndpoints(
     allowConcurrentRequests: true,
     maxConcurrentRequests: null,
     enableText,
-    enableImage: false,
-    enableAudio: false,
-    enableVideo: false,
-    enableTools: enableText,
+    enableImage: models.some((model) => model.enableImage),
+    enableAudio: models.some((model) => model.enableAudio === true),
+    enableVideo: models.some((model) => model.enableVideo === true),
+    enableTools: models.some((model) => model.enableTools),
     baseUrl,
     codexAuthMode: "read_local",
     codexLocalAuthPath: "~/.codex/auth.json",
@@ -282,9 +308,9 @@ export function buildProviderAndEndpoints(
     reasoningEfforts: [...reasoningEfforts],
     temperature: 1,
     customTemperatureEnabled: false,
-    contextWindowTokens: 256000,
+    contextWindowTokens: model.contextWindowTokens,
     customMaxOutputTokensEnabled: false,
-    maxOutputTokens: 4096,
+    maxOutputTokens: model.maxOutputTokens ?? 4096,
   }));
   return { ...provider, endpoints };
 }

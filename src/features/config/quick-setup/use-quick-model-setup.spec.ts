@@ -54,6 +54,37 @@ describe("快速模型表单：获取并设置全部模型", () => {
     expect(draft.models.expert.model).toBe("auto/a");
   });
 
+  it("拉取模型后自动识别模型能力并缓存进草稿", async () => {
+    invokeMock.mockImplementation((command: string, args?: { input?: { model?: string } }) => {
+      if (command === "refresh_models") return Promise.resolve(["auto/vision", "auto/text"]);
+      if (command === "fetch_model_metadata") {
+        const model = args?.input?.model;
+        return Promise.resolve({
+          found: true,
+          enableImage: model === "auto/vision",
+          enableAudio: false,
+          enableVideo: false,
+          enableTools: true,
+          contextWindowTokens: model === "auto/vision" ? 128000 : 32000,
+        });
+      }
+      return Promise.reject(new Error(`unexpected command: ${command}`));
+    });
+    const { draft, hook } = setup();
+
+    await hook.refreshCustomModels();
+
+    expect(draft.customModelCapabilities["auto/vision"]).toMatchObject({
+      enableImage: true,
+      enableTools: true,
+      contextWindowTokens: 128000,
+    });
+    expect(draft.customModelCapabilities["auto/text"]).toMatchObject({
+      enableImage: false,
+      contextWindowTokens: 32000,
+    });
+  });
+
   it("拉取失败只报错，不清空原有选择", async () => {
     invokeMock.mockRejectedValue(new Error("请求失败"));
     const { draft, errorText, hook } = setup();
