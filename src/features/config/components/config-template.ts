@@ -22,6 +22,8 @@ export type ConfigTemplateField = {
 export type ConfigTemplateRow = {
   key?: string;
   items: ConfigTemplateField[];
+  /** 为 true 时行容器不吃内边距，由行内内容自己排到卡片边缘 */
+  flush?: boolean;
 };
 
 export type ConfigTemplateGroup = {

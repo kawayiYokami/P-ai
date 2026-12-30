@@ -17,8 +17,11 @@
         <div
           v-for="(row, rowIndex) in group.rows"
           :key="`${group.key ?? group.title}-${row.key ?? rowIndex}`"
-          class="grid gap-4 px-3.5 py-3"
-          :class="row.items.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'"
+          class="grid"
+          :class="[
+            row.flush ? 'gap-0 px-0 py-0' : 'gap-4 px-3.5 py-3',
+            row.items.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1',
+          ]"
         >
           <template v-if="row.key && $slots[`row-${row.key}`]">
             <slot

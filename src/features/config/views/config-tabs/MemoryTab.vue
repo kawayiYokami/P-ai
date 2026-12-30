@@ -93,8 +93,8 @@
       </template>
 
       <template #row-memory-list>
-        <div class="min-h-70 min-h-0 flex flex-col gap-3">
-          <div class="sticky top-0 z-10 space-y-2 bg-base-100/95 py-2 backdrop-blur">
+        <div class="min-h-70 min-h-0 flex flex-col">
+          <div class="sticky top-0 z-10 space-y-2 border-b border-base-300/60 bg-base-100/95 px-3.5 py-2 backdrop-blur">
           <div class="flex items-center gap-3">
             <button
               class="btn btn-md btn-ghost btn-square bg-base-200 hover:bg-base-300 shrink-0"
@@ -206,70 +206,72 @@
                   {{ t("memory.empty") }}
                 </div>
                 <div v-else class="min-h-0 flex-1 overflow-auto">
-                  <div class="flex flex-col gap-2">
+                  <div class="flex flex-col divide-y divide-base-300/60">
                     <div
                       v-for="memory in pagedMemories"
                       :key="memory.id"
-                      class="card bg-base-200 card-border border-base-300 card-sm"
+                      class="flex flex-col gap-2 px-3.5 py-3"
                     >
-                      <div class="card-body gap-2 p-3">
-                        <!-- 内容 -->
-                        <div
-                          class="whitespace-pre-wrap wrap-break-word leading-relaxed"
-                          :class="memoryViewMode === 'compact' ? 'text-xs font-normal' : 'text-sm font-bold'"
-                        >
-                          {{ memory.judgment }}
-                        </div>
+                      <!-- 内容 -->
+                      <div
+                        class="whitespace-pre-wrap wrap-break-word leading-relaxed"
+                        :class="memoryViewMode === 'compact' ? 'text-xs' : 'text-sm'"
+                      >
+                        {{ memory.judgment }}
+                      </div>
 
-                        <!-- 推理 -->
-                        <div v-if="showMemoryReasoning && memory.reasoning" class="py-2">
-                          <div class="pl-2 border-l-2 border-base-300 opacity-70 whitespace-pre-wrap wrap-break-word italic text-sm">
-                            {{ memory.reasoning }}
-                          </div>
-                        </div>
+                      <!-- 理由 -->
+                      <div
+                        v-if="showMemoryReasoning && memory.reasoning"
+                        class="whitespace-pre-wrap wrap-break-word text-xs leading-relaxed text-base-content/50"
+                      >
+                        {{ memory.reasoning }}
+                      </div>
 
-                        <!-- 标签行：类型 + 时间 + 标签 + 删除 -->
-                        <h2 class="flex items-center justify-between m-0 p-0">
-                          <span class="flex flex-wrap items-center gap-2 font-semibold text-sm">
+                      <!-- 标签行：类型 + 时间 + 标签 + 删除 -->
+                      <h2 class="flex items-center justify-between m-0 p-0">
+                        <span class="flex flex-wrap items-center gap-2">
+                          <span class="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium leading-none text-base-content/80">
                             <span
-                              class="badge badge-sm"
-                              :class="memoryTypeBadgeClass(memory.memoryType)"
-                            >{{ memoryTypeLabel(memory.memoryType) }}</span>
-                            <span class="badge badge-sm badge-outline">
-                              {{ memory.ownerAgentId ? t('config.memory.ownerPrivate', { owner: ownerAgentName(memory.ownerAgentId) }) : t('config.memory.globalTag') }}
-                            </span>
-                            <span class="opacity-50">{{ formatMemoryTime(memory.createdAt || memory.updatedAt) }}</span>
-                            <span
-                              v-for="(kw, idx) in showMemoryTags ? memory.tags : []"
-                              :key="`${memory.id}-${idx}`"
-                              class="badge badge-sm badge-neutral opacity-80"
-                            >
-                              {{ kw }}
-                            </span>
-                            <span v-if="showMemoryTags && !memory.tags.length" class="opacity-40 text-xs">{{ t('config.memory.noTags') }}</span>
+                              class="size-1.5 shrink-0 rounded-full"
+                              :class="memoryTypeDotClass(memory.memoryType)"
+                            ></span>
+                            {{ memoryTypeLabel(memory.memoryType) }}
                           </span>
-                          <button
-                            class="btn btn-md btn-square btn-ghost"
-                            @click="deleteMemory(memory.id)"
+                          <span class="px-0.5 text-xs leading-none text-base-content/55">
+                            {{ memory.ownerAgentId ? t('config.memory.ownerPrivate', { owner: ownerAgentName(memory.ownerAgentId) }) : t('config.memory.globalTag') }}
+                          </span>
+                          <span class="px-0.5 text-xs leading-none tabular-nums text-base-content/45">{{ formatMemoryTime(memory.createdAt || memory.updatedAt) }}</span>
+                          <span
+                            v-for="(kw, idx) in showMemoryTags ? memory.tags : []"
+                            :key="`${memory.id}-${idx}`"
+                            class="inline-flex h-5 shrink-0 items-center rounded-md bg-base-200/60 px-2 text-[11px] leading-none text-base-content/70"
                           >
-                            <AppIcon name="trash" class="size-4" />
-                          </button>
-                        </h2>
+                            {{ kw }}
+                          </span>
+                          <span v-if="showMemoryTags && !memory.tags.length" class="text-xs text-base-content/40">{{ t('config.memory.noTags') }}</span>
+                        </span>
+                        <button
+                          class="btn btn-md btn-square btn-ghost"
+                          @click="deleteMemory(memory.id)"
+                        >
+                          <AppIcon name="trash" class="size-4" />
+                        </button>
+                      </h2>
 
-                        <!-- 搜索分数 -->
-                        <div v-if="isSearchMode" class="pt-2">
-                          <div class="flex flex-wrap gap-3 text-xs opacity-60">
-                            <span>BM25: {{ (memory.bm25Score ?? 0).toFixed(3) }}</span>
-                            <span>{{ t('sidebar.memoryVectorScore') }}: {{ (memory.vectorScore ?? 0).toFixed(3) }}</span>
-                            <span>{{ t('config.memory.rerankScoreLabel') }}: {{ (memory.rerankScore ?? 0).toFixed(3) }}</span>
-                            <span class="text-primary font-medium">{{ t('sidebar.memoryCompositeScore') }}: {{ (memory.finalScore ?? 0).toFixed(3) }}</span>
-                          </div>
-                          <div class="mt-1.5 h-1.5 bg-base-300 rounded-full overflow-hidden">
-                            <div
-                              class="h-full bg-primary rounded-full transition-all"
-                              :style="{ width: `${Math.min(100, (memory.finalScore ?? 0) * 100)}%` }"
-                            ></div>
-                          </div>
+                      <!-- 搜索分数 -->
+                      <div v-if="isSearchMode" class="pt-2">
+                        <div class="flex flex-wrap gap-3 text-xs opacity-60">
+                          <span>BM25: {{ (memory.bm25Score ?? 0).toFixed(3) }}</span>
+                          <span>{{ t('sidebar.memoryVectorScore') }}: {{ (memory.vectorScore ?? 0).toFixed(3) }}</span>
+                          <span>{{ t('config.memory.rerankScoreLabel') }}: {{ (memory.rerankScore ?? 0).toFixed(3) }}</span>
+                          <span class="text-primary font-medium">{{ t('sidebar.memoryCompositeScore') }}: {{ (memory.finalScore ?? 0).toFixed(3) }}</span>
+                        </div>
+                        <div class="mt-1.5 h-1.5 bg-base-300 rounded-full overflow-hidden">
+                          <div
+                            class="h-full bg-primary rounded-full transition-all"
+                            :style="{ width: `${Math.min(100, (memory.finalScore ?? 0) * 100)}%` }"
+                          ></div>
                         </div>
                       </div>
                     </div>
@@ -513,7 +515,7 @@ const memoryTemplateGroups = computed<ConfigTemplateGroup[]>(() => ([
   {
     key: "memory-list",
     title: t("config.memory.list"),
-    rows: [{ key: "memory-list", items: [] }],
+    rows: [{ key: "memory-list", items: [], flush: true }],
   },
 ]));
 
@@ -536,14 +538,14 @@ function resetMemoryPage(): void {
   memoryPage.value = 1;
 }
 
-function memoryTypeBadgeClass(type: string): string {
+function memoryTypeDotClass(type: string): string {
   const classes: Record<string, string> = {
-    knowledge: "badge-primary",
-    skill: "badge-secondary",
-    emotion: "badge-accent",
-    event: "badge-info",
+    knowledge: "bg-primary",
+    skill: "bg-secondary",
+    emotion: "bg-accent",
+    event: "bg-info",
   };
-  return classes[type] || "badge-ghost";
+  return classes[type] || "bg-base-content/40";
 }
 
 function memoryTypeLabel(type: string): string {
