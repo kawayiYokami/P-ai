@@ -22419,6 +22419,8 @@
         let gettool = BuiltinGetMcpTool {
             app_state: state.clone(),
             session_id,
+            available_builtins: ["fetch".to_string()].into_iter().collect(),
+            unavailable_builtin_reasons: Default::default(),
         };
         let recorded = test_runtime()
             .block_on(gettool.call_json(
@@ -22478,6 +22480,8 @@
         let gettool = BuiltinGetMcpTool {
             app_state: state.clone(),
             session_id,
+            available_builtins: ["fetch".to_string()].into_iter().collect(),
+            unavailable_builtin_reasons: Default::default(),
         };
         let call = |args: &str| {
             test_runtime()
@@ -22556,6 +22560,51 @@
     }
 
     #[test]
+    fn gettool_should_report_unavailable_builtin_instead_of_claiming_attached() {
+        let _guard = mcp_fold_test_guard();
+        let (state, agent, api, config, conversation) = mcp_fold_test_setup();
+        assert!(!api.enable_image, "前提：测试模型未启用图片输入");
+        assert!(
+            config.vision_api_config_id.as_deref().unwrap_or("").trim().is_empty(),
+            "前提：测试配置未绑定多模态分析模型"
+        );
+
+        let assembled = mcp_fold_assembly(&state, &agent, &api, &config, &conversation.id);
+        assert!(
+            !assembled
+                .tool_definitions
+                .iter()
+                .any(|tool| tool.name == "read_media"),
+            "无图片能力且无多模态模型时 read_media 不应挂载"
+        );
+        let gettool = assembled
+            .tools
+            .iter()
+            .find(|tool| tool.name() == "get_tool")
+            .expect("get_tool 应随装配挂载");
+        let result = test_runtime()
+            .block_on(gettool.call_json(r#"{"tool_names":["read_media"]}"#.to_string()))
+            .expect("拿取调用不应失败");
+
+        assert!(result.is_error, "不可用内置工具必须报错：{}", result.output);
+        assert!(
+            result.output.contains("read_media"),
+            "错误应点名工具：{}",
+            result.output
+        );
+        assert!(
+            result.output.contains("工具不可用"),
+            "应明确说不可用：{}",
+            result.output
+        );
+        assert!(
+            !result.output.contains("无需拿取"),
+            "不得回复常驻已可用：{}",
+            result.output
+        );
+    }
+
+    #[test]
     fn mcp_directory_and_gettool_should_respect_agent_permission() {
         let _guard = mcp_fold_test_guard();
         let (state, _agent, api, config, _conversation) = mcp_fold_test_setup();
@@ -22600,6 +22649,8 @@
         let gettool = BuiltinGetMcpTool {
             app_state: state.clone(),
             session_id,
+            available_builtins: ["fetch".to_string()].into_iter().collect(),
+            unavailable_builtin_reasons: Default::default(),
         };
         let loaded_now = || {
             state_read_conversation_metadata_cached(&state, &conversation.id)
@@ -22691,6 +22742,8 @@
         let gettool = BuiltinGetMcpTool {
             app_state: state.clone(),
             session_id,
+            available_builtins: ["fetch".to_string()].into_iter().collect(),
+            unavailable_builtin_reasons: Default::default(),
         };
         let recorded = test_runtime()
             .block_on(gettool.call_json(r#"{"tool_names":["fold_docs"]}"#.to_string()))

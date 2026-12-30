@@ -765,6 +765,15 @@ fn runtime_tool_origin_scope_from_conversation(
 struct ResolvedLegalRuntimeTools {
     attached: Vec<CachedRuntimeToolSchema>,
     manifest: Vec<Value>,
+    /// 当前会话未挂载的内置工具及原因：get_tool 必须照此回答「不可用」，
+    /// 不能因为名字在全局 schema 缓存里就回「已常驻可用」。
+    builtin_unavailable_reasons: std::collections::HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct GetToolBuiltinState {
+    available_builtins: std::collections::HashSet<String>,
+    unavailable_builtin_reasons: std::collections::HashMap<String, String>,
 }
 
 fn runtime_tool_denied_reason(
@@ -862,8 +871,12 @@ fn resolve_legal_runtime_tools(
     let mut attached = Vec::<CachedRuntimeToolSchema>::new();
     let mut manifest = Vec::<Value>::new();
     let mut attached_provider_names = HashSet::<String>::new();
+    let mut builtin_unavailable_reasons = std::collections::HashMap::<String, String>::new();
     for tool in discoverable_tools {
         if let Some(reason) = tool.compatibility_error.clone() {
+            if matches!(tool.source, CachedRuntimeToolSource::Builtin) {
+                builtin_unavailable_reasons.insert(tool.definition.name.clone(), reason.clone());
+            }
             if let CachedRuntimeToolSource::Mcp {
                 server_id,
                 server_name,
@@ -895,6 +908,9 @@ fn resolve_legal_runtime_tools(
             memory_context,
             tool,
         ) {
+            if matches!(tool.source, CachedRuntimeToolSource::Builtin) {
+                builtin_unavailable_reasons.insert(tool.definition.name.clone(), reason.clone());
+            }
             let manifest_source = tool.source_label();
             runtime_log_warn(format!(
                 "[工具] 装配拦截 工具={} 来源={} 原因={}",
@@ -910,18 +926,26 @@ fn resolve_legal_runtime_tools(
             continue;
         }
         if !attached_provider_names.insert(tool.definition.name.clone()) {
+            let reason = "同名工具已由更高优先级来源挂载".to_string();
+            if matches!(tool.source, CachedRuntimeToolSource::Builtin) {
+                builtin_unavailable_reasons.insert(tool.definition.name.clone(), reason.clone());
+            }
             manifest.push(tool_manifest_item(
                 &tool.source_label(),
                 &tool.definition.name,
                 true,
                 false,
-                Some("同名工具已由更高优先级来源挂载".to_string()),
+                Some(reason),
             ));
             continue;
         }
         attached.push(tool.clone());
     }
-    ResolvedLegalRuntimeTools { attached, manifest }
+    ResolvedLegalRuntimeTools {
+        attached,
+        manifest,
+        builtin_unavailable_reasons,
+    }
 }
 
 struct AuthorizationCheckedRuntimeTool {
@@ -1218,6 +1242,15 @@ pub(crate) async fn assemble_runtime_tools(
         memory_context.as_ref(),
         &discoverable_tools,
     );
+    let get_tool_builtin_state = GetToolBuiltinState {
+        available_builtins: resolved
+            .attached
+            .iter()
+            .filter(|descriptor| matches!(descriptor.source, CachedRuntimeToolSource::Builtin))
+            .map(|descriptor| descriptor.definition.name.clone())
+            .collect(),
+        unavailable_builtin_reasons: resolved.builtin_unavailable_reasons.clone(),
+    };
     // code_execution 的执行器要拿到本会话已装配的兄弟工具快照，先构建它并收集
     // 其余成功装配且允许在 Python 里调用的工具，再回填到原顺序槽位。
     let code_execution_slot = resolved
@@ -1242,6 +1275,7 @@ pub(crate) async fn assemble_runtime_tools(
                 tool_session_id,
                 &descriptor.definition.name,
                 None,
+                Some(&get_tool_builtin_state),
             ),
             CachedRuntimeToolSource::Mcp {
                 server_id,
@@ -1314,6 +1348,7 @@ pub(crate) async fn assemble_runtime_tools(
             tool_session_id,
             &descriptor.definition.name,
             Some(&ptc_build),
+            None,
         );
         match executor {
             Ok(executor) => {
@@ -1392,6 +1427,7 @@ fn build_builtin_runtime_tool_executor(
     tool_session_id: &str,
     tool_name: &str,
     ptc_build: Option<&PtcExecutorBuildInput>,
+    get_tool_builtin_state: Option<&GetToolBuiltinState>,
 ) -> Result<Arc<dyn RuntimeToolDyn>, String> {
     let executor_agent_id = agent.id.trim().to_string();
     let tool = build_builtin_runtime_tool_instance(
@@ -1402,6 +1438,7 @@ fn build_builtin_runtime_tool_executor(
         tool_session_id,
         tool_name,
         ptc_build,
+        get_tool_builtin_state,
     )?;
     let tool: Arc<dyn RuntimeToolDyn> = Arc::from(tool);
     if builtin_tool_requires_execution_reauthorization(tool_name) {
@@ -1432,6 +1469,7 @@ fn build_openmcp_builtin_runtime_tool_executor(
         tool_session_id,
         tool_name,
         None,
+        None,
     )?;
     Ok(Arc::from(tool))
 }
@@ -1444,6 +1482,7 @@ fn build_builtin_runtime_tool_instance(
     tool_session_id: &str,
     tool_name: &str,
     ptc_build: Option<&PtcExecutorBuildInput>,
+    get_tool_builtin_state: Option<&GetToolBuiltinState>,
 ) -> Result<Box<dyn RuntimeToolDyn>, String> {
     let state = state.clone();
     let memory_context = memory_context.cloned();
@@ -1648,10 +1687,15 @@ fn build_builtin_runtime_tool_instance(
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
-        GETTOOL_TOOL_NAME => Box::new(BuiltinGetMcpTool {
-            app_state: state.clone(),
-            session_id: tool_session_id.to_string(),
-        }),
+        GETTOOL_TOOL_NAME => {
+            let state_snapshot = get_tool_builtin_state.cloned().unwrap_or_default();
+            Box::new(BuiltinGetMcpTool {
+                app_state: state.clone(),
+                session_id: tool_session_id.to_string(),
+                available_builtins: state_snapshot.available_builtins,
+                unavailable_builtin_reasons: state_snapshot.unavailable_builtin_reasons,
+            })
+        }
         // 浏览器工具按会话取页面键：主会话取自身，在役队员解析为队长会话；
         // 后续仍走下方的 AuthorizationCheckedRuntimeTool 包装复核会话范围。
         _ if BROWSER_TOOL_NAMES.contains(&tool_name) => {
@@ -1810,6 +1854,10 @@ fn gettool_provider_tool_definition() -> ProviderToolDefinition {
 struct BuiltinGetMcpTool {
     app_state: AppState,
     session_id: String,
+    /// 本轮实际挂载的内置工具名。只有这些才能回「已可用」。
+    available_builtins: HashSet<String>,
+    /// 当前会话未挂载的内置工具及原因（来自装配阶段同一套判定）。
+    unavailable_builtin_reasons: std::collections::HashMap<String, String>,
 }
 
 fn truncate_chars_for_mcp_directory(text: &str, limit: usize) -> String {
@@ -2042,12 +2090,12 @@ impl RuntimeToolDyn for BuiltinGetMcpTool {
             };
             let cached = read_global_tool_schema_cache(Some(&app_state));
             let mut known_mcp = Vec::<String>::new();
-            let mut builtin_set = std::collections::HashSet::<String>::new();
+            let mut known_builtin = std::collections::HashSet::<String>::new();
             for tool in cached {
                 let incompatible = tool.compatibility_error.is_some();
                 match tool.source {
                     CachedRuntimeToolSource::Builtin => {
-                        builtin_set.insert(tool.definition.name);
+                        known_builtin.insert(tool.definition.name);
                     }
                     // schema 不兼容的工具装配时会被跳过，不让它进拿取候选池。
                     CachedRuntimeToolSource::Mcp { .. } => {
@@ -2095,10 +2143,20 @@ impl RuntimeToolDyn for BuiltinGetMcpTool {
                 known_mcp.iter().cloned().collect();
             let mut unknown = Vec::<String>::new();
             let mut denied = Vec::<String>::new();
+            let mut unavailable_builtins = Vec::<String>::new();
             let mut to_record = Vec::<String>::new();
             for name in &requested {
-                if builtin_set.contains(name) {
-                    // 内置常驻已挂载，无需记录。
+                if self.available_builtins.contains(name) {
+                    // 本轮确实挂载了该内置工具，无需记录。
+                    continue;
+                }
+                if known_builtin.contains(name) {
+                    let reason = self
+                        .unavailable_builtin_reasons
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_else(|| "当前会话没有挂载该内置工具".to_string());
+                    unavailable_builtins.push(format!("`{name}`（{reason}）"));
                     continue;
                 }
                 if allowed_set.contains(name) {
@@ -2108,6 +2166,12 @@ impl RuntimeToolDyn for BuiltinGetMcpTool {
                 } else {
                     unknown.push(name.clone());
                 }
+            }
+            if !unavailable_builtins.is_empty() {
+                return Ok(ProviderToolResult::error(format!(
+                    "工具不可用：{}。内置工具能否使用由当前模型、人格权限与会话决定，get_tool 只能启用 MCP 工具，无法启用内置工具，请勿调用或重复尝试。",
+                    unavailable_builtins.join("、")
+                )));
             }
             if !denied.is_empty() {
                 return Ok(ProviderToolResult::error(format!(
