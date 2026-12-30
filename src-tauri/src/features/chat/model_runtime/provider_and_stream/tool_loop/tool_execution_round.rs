@@ -193,11 +193,16 @@ async fn run_tool_execution_round(
                 *tool_assembly_stale = true;
             }
             let projection = project_provider_tool_result(tool_abort_state, &tool_name, &tool_result);
-            let tool_result_event = tool_result_history_event(
+            let mut tool_result_event = tool_result_history_event(
                 &tool_call_id,
                 projection.text.clone(),
                 &projection.metadata,
             );
+            if let (Some(state), Some(cid)) = (tool_abort_state, usage_conversation_id) {
+                if runtime_tool_by_name(&tool_assembly.tools, &tool_name).is_some_and(|tool| tool.is_mcp_tool()) {
+                    attach_mcp_result_images(&state.data_path, cid, &tool_result, &mut tool_result_event).await;
+                }
+            }
             send_assistant_tool_result_event(on_delta, &tool_result_event);
             insert_before_trailing_user_history_events(
                 tool_history_events,

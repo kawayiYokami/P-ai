@@ -135,6 +135,15 @@ fn normalize_mcp_display_text(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn mcp_result_images(value: &Value) -> Vec<ScreenshotForwardImagePayload> {
+    // 单个图片块的 data 是图片本身，不能把它当成包裹业务对象的 data 字段。
+    let payload = value.get("data").filter(|data| data.is_object() || data.is_array()).unwrap_or(value);
+    if payload.get("type").and_then(Value::as_str).is_some_and(|kind| kind.eq_ignore_ascii_case("image")) {
+        return extract_forward_images_from_value(&Value::Array(vec![payload.clone()]));
+    }
+    extract_forward_images_from_value(payload)
+}
+
 fn provider_tool_result_from_mcp_call(
     tool_name: &str,
     result: rmcp::model::CallToolResult,
@@ -151,8 +160,7 @@ fn provider_tool_result_from_mcp_call(
         if metadata.backup_record_id.is_none() {
             metadata.backup_record_id = value_string(&structured, "backupRecordId");
         }
-        let payload = structured.get("data").unwrap_or(&structured);
-        for image in extract_forward_images_from_value(payload) {
+        for image in mcp_result_images(&structured) {
             parts.push(ProviderToolResultPart::Image {
                 mime: image.mime,
                 data_base64: image.base64,
@@ -171,8 +179,7 @@ fn provider_tool_result_from_mcp_call(
                     if metadata.backup_record_id.is_none() {
                         metadata.backup_record_id = value_string(&value, "backupRecordId");
                     }
-                    let payload = value.get("data").unwrap_or(&value);
-                    for image in extract_forward_images_from_value(payload) {
+                    for image in mcp_result_images(&value) {
                         parts.push(ProviderToolResultPart::Image {
                             mime: image.mime,
                             data_base64: image.base64,

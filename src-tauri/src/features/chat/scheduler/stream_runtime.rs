@@ -376,6 +376,7 @@ fn apply_tool_result_to_stream_blocks(
             continue;
         };
         tool.result_text = result_text;
+        tool.result_metadata = event.get("metadata").cloned();
         tool.status = "done".to_string();
         block.pending_text_break = true;
         return;
@@ -411,8 +412,8 @@ fn assistant_tool_event_calls(event: &Value) -> Vec<AssistantStreamToolBlock> {
                         tool_call_id: tool_call_id.to_string(),
                         name: name.to_string(),
                         args_text: args_text.trim().to_string(),
-                        result_text: String::new(),
                         status: "doing".to_string(),
+                        ..Default::default()
                     })
                 })
                 .collect::<Vec<_>>()

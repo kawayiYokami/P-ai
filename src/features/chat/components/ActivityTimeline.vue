@@ -160,6 +160,15 @@
                       />
                     </div>
 
+                    <div v-if="toolImageAttachments(item).length" class="flex flex-col items-start gap-1.5 px-2.5 pt-2">
+                      <ToolLocalImage
+                        v-for="image in toolImageAttachments(item)"
+                        :key="image.path"
+                        :path="image.path"
+                        :mime="image.mime"
+                        @preview-image="emitOpenImagePreview"
+                      />
+                    </div>
                     <!-- 下半：结果（输出）。默认空态，点一下才把结果取回来 -->
                     <div
                       v-if="toolDetailParts(item).result || (item.contentOmitted && props.state.toolResultOverrides[activityItemKey(item)] === undefined)"
@@ -688,7 +697,7 @@ function activityItemMemo(item: ChatActivityItem, isLast: boolean): unknown[] {
     // 漏了它，点开之后子树命中旧缓存，箭头停在默认图标上，只有 hover 的 CSS 还能动。
     // closing 也要进：收起过渡结束后靠它把内层内容撤掉，不进就永远撤不掉。
     const foldState = expanded ? (toolFoldClosing[activityItemKey(item)] ? "closing" : "open") : "closed";
-    return [activityItemKey(item), item.status || "", foldState, textContentSignature(item.argsText), textContentSignature(item.resultText), isLast];
+    return [activityItemKey(item), item.status || "", foldState, textContentSignature(item.argsText), textContentSignature(item.resultText), item.resultMetadata?.image_attachments, props.state.toolResultOverrides[activityItemKey(item)], isLast];
   }
   // 开合也要进依赖：它决定这一条思考露四行还是全文，不进依赖会停在旧形态。
   const collapseOpenKey = item.kind === "reasoning" ? (reasoningCollapseOpen(item) ? "1" : "0") : "";
@@ -702,6 +711,7 @@ function activityItemHasBody(item: ChatActivityItem): boolean {
   if (item.kind === "tool") {
     return !!toolDetailParts(item).args
       || !!String(item.resultText || "").trim()
+      || toolImageAttachments(item).length > 0
       || item.contentOmitted === true;
   }
   return false;
@@ -1025,6 +1035,13 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
 }
 
 // ==================== 结果区：内联图片与本地路径 ====================
+
+function toolImageAttachments(item: ChatActivityItem): { path: string; mime: string }[] {
+  const refs = item.kind === "tool" ? item.resultMetadata?.image_attachments : undefined;
+  if (!Array.isArray(refs)) return [];
+  return refs.filter((ref) => typeof ref?.path === "string" && typeof ref.mime === "string"
+    && ref.mime.startsWith("image/") && /\/chat\/conversations\/[^/]+\/downloads\/[a-f0-9]{64}\.\w+$/.test(ref.path.replaceAll("\\", "/")));
+}
 
 type ToolResultRender = {
   text: string;

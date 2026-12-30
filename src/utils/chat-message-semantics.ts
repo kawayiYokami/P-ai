@@ -537,6 +537,7 @@ export function projectChatActivityForDisplay(message: ChatMessage): {
         name: call.toolName,
         argsText: call.argumentsText,
         resultText: result ? result.text : undefined,
+        resultMetadata: result?.metadata,
         contentOmitted: result?.contentOmitted,
         status: "done",
       });
@@ -601,6 +602,7 @@ export function normalizeChatActivityItems(rawItems: unknown): ChatActivityItem[
         name,
         argsText: String(item?.argsText || ""),
         resultText: typeof item?.resultText === "string" ? item.resultText : undefined,
+        resultMetadata: item?.resultMetadata && typeof item.resultMetadata === "object" ? item.resultMetadata as Record<string, unknown> : undefined,
         contentOmitted: item?.contentOmitted === true ? true : undefined,
         status: String(item?.status || "") === "doing" ? "doing" : "done",
       });
@@ -692,6 +694,7 @@ export function assistantStreamBlocksFromMessageForDisplay(
         argsText: call.argumentsText,
         resultText: result ? result.text : undefined,
         resultMetadata: result?.metadata,
+        contentOmitted: result?.contentOmitted,
         status: "done" as const,
       };
     }).filter((tool) => !!tool.toolCallId && !!tool.name);

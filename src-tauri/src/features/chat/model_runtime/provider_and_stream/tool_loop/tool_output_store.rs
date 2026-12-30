@@ -120,9 +120,71 @@ fn project_provider_tool_result(
     }
 }
 
+// 在发送事件之前落盘，流式显示和历史回放使用同一份引用，不改模型收到的图片分片。
+async fn attach_mcp_result_images(
+    data_path: &PathBuf,
+    conversation_id: &str,
+    result: &ProviderToolResult,
+    event: &mut Value,
+) {
+    let images: Vec<_> = result.parts.iter().filter_map(|part| match part {
+        ProviderToolResultPart::Image { data_base64, .. } => Some(data_base64.clone()),
+        _ => None,
+    }).collect();
+    if images.is_empty() { return; }
+    let Ok(dir) = conversation_downloads_dir_from_data_path(data_path, conversation_id) else { return; };
+    // 解码、内容哈希和附件写盘均移出异步工作线程。
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        let mut refs = Vec::new();
+        for encoded in images {
+            let Ok(raw) = B64.decode(normalize_tool_image_data(&encoded)) else { continue; };
+            let Some(mime) = image::guess_format(&raw).ok().and_then(local_image_mime_from_format) else { continue; };
+            match persist_binary_bytes_into_dir(&dir, mime, &raw) {
+                Ok(id) => {
+                    let item = serde_json::json!({ "path": dir.join(id), "mime": mime });
+                    if !refs.contains(&item) { refs.push(item); }
+                }
+                Err(err) => runtime_log_warn(format!("[MCP] 工具图片附件写入失败：{err}")),
+            }
+        }
+        refs
+    }).await;
+    match saved {
+        Ok(refs) if !refs.is_empty() => event["metadata"]["image_attachments"] = Value::Array(refs),
+        Err(err) => runtime_log_warn(format!("[MCP] 工具图片附件任务失败：{err}")),
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tool_output_store_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn mcp_image_attachment_survives_event_replay() {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let data_path = root.join("config/config_mark");
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        let image = serde_json::json!({"type":"image", "mimeType":"image/png", "data":png});
+        let call = serde_json::from_value(serde_json::json!({"content":[
+            image, {"type":"text","text":image.to_string()},
+            {"type":"text","text":"保留说明"}, {"type":"image","mimeType":"image/png","data":"bad"}
+        ]})).expect("MCP response");
+        let result = provider_tool_result_from_mcp_call("draw", call);
+        assert_eq!(result.parts.iter().filter(|part| matches!(part, ProviderToolResultPart::Image { .. })).count(), 3);
+        let mut event = tool_result_history_event("call", result.output.clone(), &result.metadata);
+        attach_mcp_result_images(&data_path, "conv", &result, &mut event).await;
+        let serialized = event.to_string();
+        assert!(!serialized.contains(png));
+        assert!(serialized.contains("保留说明"));
+        let replay: Value = serde_json::from_str(&serialized).expect("history event");
+        let refs = replay["metadata"]["image_attachments"].as_array().expect("image references");
+        assert_eq!(refs.len(), 1);
+        let path = PathBuf::from(refs[0]["path"].as_str().expect("attachment path"));
+        assert!(path.starts_with(root.join("chat/conversations/conv/downloads")));
+        assert_eq!(std::fs::read(path).expect("read attachment"), B64.decode(png).expect("png"));
+        std::fs::remove_dir_all(root).expect("remove test fixture");
+    }
 
     #[test]
     fn small_output_should_not_be_bounded() {

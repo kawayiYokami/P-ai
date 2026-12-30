@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * 工具结果里的本地图片：`read_media` 的回执正文只有一句「image: 文件名」，
- * 图片本身在模型侧；卡片上要看到图就得按参数里的路径读回来。
- *
- * 只在结果区展开时挂载，读不到就什么都不画（回执文字照旧）。
- */
+// 工具卡展开时只读缩略图，点击时再取原图。附件缺失不影响回执正文。
 import { ref, watch } from "vue";
 import { readTransportChatImage } from "../../../services/tauri-api";
 
@@ -28,7 +23,7 @@ watch(
     if (!normalizedPath) return;
     const requestedMime = String(mime || "").trim() || "image/png";
     try {
-      const result = await readTransportChatImage({ path: normalizedPath, mime: requestedMime, original: true });
+      const result = await readTransportChatImage({ path: normalizedPath, mime: requestedMime, maxEdge: 512 });
       const next = String(result?.dataUrl || "").trim();
       if (!next) return;
       if (props.path !== path) return;
@@ -41,9 +36,16 @@ watch(
   { immediate: true },
 );
 
-function preview(): void {
+async function preview() {
   if (!dataUrl.value) return;
-  emit("previewImage", { mime: resolvedMime.value, dataUrl: dataUrl.value, localPath: props.path });
+  const path = props.path;
+  const original = await readTransportChatImage({ path, original: true }).catch(() => null);
+  if (path !== props.path || !dataUrl.value) return;
+  emit("previewImage", {
+    mime: original?.mime || resolvedMime.value,
+    dataUrl: original?.dataUrl || dataUrl.value,
+    localPath: path,
+  });
 }
 </script>
 
@@ -53,6 +55,6 @@ function preview(): void {
     :src="dataUrl"
     class="pai-tool-result-image"
     draggable="false"
-    @click="preview"
+    @click.stop="preview"
   />
 </template>

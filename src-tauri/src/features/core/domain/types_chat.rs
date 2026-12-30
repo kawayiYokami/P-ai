@@ -1254,6 +1254,8 @@ pub(crate) struct AssistantStreamToolBlock {
     args_text: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     result_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    result_metadata: Option<Value>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     status: String,
 }
