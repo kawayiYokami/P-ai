@@ -164,11 +164,36 @@
                     <div
                       v-if="toolDetailParts(item).result || (item.contentOmitted && props.state.toolResultOverrides[activityItemKey(item)] === undefined)"
                     >
-                      <!-- 结果区：内容色由条目变量给，深色是青 -->
-                      <pre
+                      <!-- 结果区：内容色由条目变量给，深色是青；内嵌 base64 图片直接画出来 -->
+                      <div
                         v-if="toolDetailParts(item).result"
-                        class="pai-tool-result m-0 whitespace-pre-wrap break-all px-2.5 py-2 leading-relaxed"
-                      ><code>{{ toolDetailParts(item).result }}</code></pre>
+                        class="pai-tool-result m-0 px-2.5 py-2"
+                      >
+                        <div
+                          v-if="toolResultRender(item).images.length > 0 || toolLocalImage(item)"
+                          class="mb-1.5 flex flex-col items-start gap-1.5"
+                        >
+                          <img
+                            v-for="(image, imageIndex) in toolResultRender(item).images"
+                            :key="`tool-result-image-${imageIndex}`"
+                            :src="image.dataUrl"
+                            class="pai-tool-result-image"
+                            draggable="false"
+                            @click.stop="emitOpenImagePreview({ mime: image.mime, dataUrl: image.dataUrl })"
+                          />
+                          <!-- `read_media` 的回执只有一句「image: …」，图片按参数路径读回来 -->
+                          <ToolLocalImage
+                            v-if="toolResultRender(item).images.length === 0 && toolLocalImage(item)"
+                            :path="toolLocalImage(item)?.path || ''"
+                            :mime="toolLocalImage(item)?.mime || ''"
+                            @preview-image="emitOpenImagePreview"
+                          />
+                        </div>
+                        <pre
+                          v-if="toolResultRender(item).text"
+                          class="pai-tool-result-text m-0 whitespace-pre-wrap break-all leading-relaxed"
+                        ><code><LocalPathText :text="toolResultRender(item).text" /></code></pre>
+                      </div>
                       <div v-else class="px-2.5 py-2">
                         <button
                           v-if="toolResultLoadable(item)"
@@ -228,6 +253,10 @@ import InlineMarkdownText from "../markdown/InlineMarkdownText.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import PlainMarkdownRenderer from "./PlainMarkdownRenderer.vue";
 import ToolArgsView from "./ToolArgsView.vue";
+import LocalPathText from "./LocalPathText.vue";
+import ToolLocalImage from "./ToolLocalImage.vue";
+import { extractToolResultImages } from "../utils/tool-result-images";
+import { isAbsoluteLocalPath } from "../utils/local-link";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 
 const props = defineProps<{
@@ -272,7 +301,19 @@ type ActivityTimelineState = {
 const emit = defineEmits<{
   (e: "itemExpanded", payload: { key: string; expanded: boolean }): void;
   (e: "itemCollapsed", payload: { key: string }): void;
+  (e: "openImagePreview", payload: ToolResultPreviewImage): void;
 }>();
+
+/** 结果区里点开的图片：内联 base64 与本地读取的都用同一套预览弹窗。 */
+type ToolResultPreviewImage = {
+  mime?: string;
+  dataUrl?: string;
+  localPath?: string;
+};
+
+function emitOpenImagePreview(payload: ToolResultPreviewImage): void {
+  emit("openImagePreview", payload);
+}
 
 const { t } = useI18n();
 const { toolCallSemanticPresentation, toolCallSummaryText } = createToolCallPresentation({
@@ -982,6 +1023,62 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
   toolDetailPartsCache.set(item, { stamp, parts });
   return parts;
 }
+
+// ==================== 结果区：内联图片与本地路径 ====================
+
+type ToolResultRender = {
+  text: string;
+  images: { mime: string; dataUrl: string }[];
+};
+
+const EMPTY_TOOL_RESULT_RENDER: ToolResultRender = { text: "", images: [] };
+/** 结果正文按原文缓存：base64 扫描不便宜，流式期间同一段结果不该每帧重扫。 */
+const toolResultRenderCache = new WeakMap<ChatActivityItem, { stamp: string; value: ToolResultRender }>();
+
+function toolResultRender(item: ChatActivityItem): ToolResultRender {
+  const raw = toolDetailParts(item).result;
+  if (!raw) return EMPTY_TOOL_RESULT_RENDER;
+  const cached = toolResultRenderCache.get(item);
+  if (cached && cached.stamp === raw) return cached.value;
+  const value = extractToolResultImages(raw);
+  toolResultRenderCache.set(item, { stamp: raw, value });
+  return value;
+}
+
+const IMAGE_EXTENSION_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+};
+
+/**
+ * `read_media` 的结果可能只剩一句「image: 文件名」——图片本身被转成 Image part 给模型，
+ * 没留在文本里。卡片上要看到图，就按参数里的绝对路径把读回来（只认读图工具）。
+ */
+function toolLocalImage(item: ChatActivityItem): { path: string; mime: string } | null {
+  if (item.kind !== "tool") return null;
+  if (String(item.name || "").trim() !== "read_media") return null;
+  const result = String(toolDetailParts(item).result || "").trim();
+  if (!/^image[\s:：]/i.test(result)) return null;
+  if (toolResultRender(item).images.length > 0) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(String(item.argsText || ""));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const rawPath = String((parsed as Record<string, unknown>).path || "").trim();
+  if (!rawPath || !isAbsoluteLocalPath(rawPath.replace(/\\\\/g, "/").replace(/\\/g, "/"))) return null;
+  const extension = rawPath.split(".").pop()?.toLowerCase() || "";
+  return {
+    path: rawPath.replace(/\\\\/g, "/").replace(/\\/g, "/"),
+    mime: IMAGE_EXTENSION_MIME[extension] || "image/png",
+  };
+}
 </script>
 
 <style scoped>
@@ -1225,6 +1322,20 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
 
 .pai-activity-dark .pai-tool-result {
   color: #54c5d4;
+}
+
+/* 结果区里的内联图片：最多占 16rem 高，横向不越出卡片，点一下进大图弹窗 */
+.pai-tool-result-image {
+  display: block;
+  max-width: 100%;
+  max-height: 16rem;
+  border-radius: 0.375rem;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+
+.pai-tool-result-text {
+  margin: 0;
 }
 
 @starting-style {

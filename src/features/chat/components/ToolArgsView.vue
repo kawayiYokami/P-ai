@@ -12,6 +12,7 @@
 import { computed, ref, watch } from "vue";
 import { breakCommandLines, isCommandArgLabel, parseToolArgs, type ToolArgLine } from "../utils/tool-args-tree";
 import { highlightShellCommand } from "../utils/shell-highlight";
+import LocalPathText from "./LocalPathText.vue";
 
 const props = defineProps<{
   text: string;
@@ -49,6 +50,10 @@ const source = computed(() => String(props.text ?? ""));
 const lines = computed(() => readLines(source.value));
 
 /** 命令行按操作符折行显示；其他字段原样。 */
+function isCommandLine(line: ToolArgLine): boolean {
+  return isCommandArgLabel(line.label);
+}
+
 function valueText(line: ToolArgLine): string {
   if (!line.value) return "";
   if (!isCommandArgLabel(line.label)) return line.value;
@@ -98,11 +103,13 @@ function indentStyle(line: ToolArgLine): Record<string, string> {
         <span v-if="line.label" class="pai-tool-arg-key shrink-0">{{ line.label }}<span class="pai-tool-arg-colon">:</span></span>
         <span v-if="line.value" class="min-w-0 whitespace-pre-wrap break-all">
           <span v-if="highlightedCommands[index]" v-html="highlightedCommands[index]" />
-          <template v-else>{{ valueText(line) }}</template>
+          <!-- 值本身就是一条本地路径时整段做成链接，点击由外层冒泡接走 -->
+          <LocalPathText v-else-if="isCommandLine(line)" :text="valueText(line)" />
+          <LocalPathText v-else :text="valueText(line)" whole />
         </span>
       </div>
     </div>
-    <span v-else class="whitespace-pre-wrap break-all">{{ breakCommandLines(source) }}</span>
+    <span v-else class="whitespace-pre-wrap break-all"><LocalPathText :text="breakCommandLines(source)" /></span>
   </div>
 </template>
 

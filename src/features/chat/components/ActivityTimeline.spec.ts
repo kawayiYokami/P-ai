@@ -192,3 +192,51 @@ describe("ActivityTimeline 时间轴结构", () => {
     expect(source).toContain('.pai-reasoning-text:not(.is-open)[data-faded="1"] .pai-reasoning-fade-hit');
   });
 });
+
+describe("ActivityTimeline 结果区路径与图片", () => {
+  function expandedState(key: string): TimelineState {
+    return { ...emptyState(), expandedOverrides: { [key]: true } };
+  }
+
+  it("结果正文里的本地路径渲染成可点链接", async () => {
+    const item: ChatActivityItem = {
+      kind: "tool",
+      id: "t2",
+      name: "read",
+      argsText: JSON.stringify({ path: "C:\tmp\a.ts" }),
+      resultText: "已写入 C:/tmp/out.png 完成",
+      status: "done",
+    };
+    const html = await renderTimeline([item], expandedState("tool:t2"));
+    expect(html).toContain('data-href="C:/tmp/out.png"');
+    expect(html).toContain('href="C:/tmp/out.png"');
+  });
+
+  it("结果里内联的 base64 图片直接画成 img，文本里不再摊开 base64", async () => {
+    const item: ChatActivityItem = {
+      kind: "tool",
+      id: "t3",
+      name: "read_media",
+      argsText: JSON.stringify({ path: "C:\tmp\a.png" }),
+      resultText: JSON.stringify({ ok: true, imageMime: "image/png", imageBase64: "QUJD" }),
+      status: "done",
+    };
+    const html = await renderTimeline([item], expandedState("tool:t3"));
+    expect(html).toContain('src="data:image/png;base64,QUJD"');
+    expect(html).toContain("pai-tool-result-image");
+    expect(html).not.toContain("imageBase64");
+  });
+
+  it("参数区里的路径也渲染成链接", async () => {
+    const item: ChatActivityItem = {
+      kind: "tool",
+      id: "t4",
+      name: "read",
+      argsText: JSON.stringify({ path: "C:/tmp/b.ts" }),
+      resultText: "done",
+      status: "done",
+    };
+    const html = await renderTimeline([item], expandedState("tool:t4"));
+    expect(html).toContain('data-href="C:/tmp/b.ts"');
+  });
+});

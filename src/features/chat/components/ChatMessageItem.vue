@@ -128,6 +128,7 @@
               <div
                 v-if="activityPanelOpen(block) || activityClosing"
                 class="px-0 pb-1 text-xs text-base-content"
+                @click="emit('assistantLinkClick', $event)"
               >
                 <!-- 按钮锚在这块盒子底部（absolute），不再 sticky 到外层滚动容器：
                      流式期间盒子高度、贴底滚动、虚拟列表每帧都在变，sticky 的参照每帧重算，按钮就跟着跳。
@@ -147,6 +148,7 @@
                     :follow-height="props.block.isStreaming === true"
                     :force-tool-body="props.forceActivityExpanded === true"
                     @item-expanded="onTimelineItemExpanded"
+                    @open-image-preview="handleOpenImagePreview"
                   />
                   <div class="absolute inset-x-0 bottom-0 z-10 px-1">
                     <button
