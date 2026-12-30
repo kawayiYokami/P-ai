@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-28T08:16:57.951Z",
-  "latestVersion": "v1.1.13",
+  "generatedAt": "2026-12-30T04:30:58.099Z",
+  "latestVersion": "v1.2.0",
   "releases": [
+    {
+      "version": "v1.2.0",
+      "path": "docs/changelog/releases/v1.2.0.md",
+      "summary": "工具卡里的本地路径现在可以直接点击打开，结果里的图片会直接显示并可点开大图。"
+    },
     {
       "version": "v1.1.13",
       "path": "docs/changelog/releases/v1.1.13.md",
