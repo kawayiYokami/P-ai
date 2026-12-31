@@ -49,11 +49,8 @@
     </div>
     <p v-if="note" role="status" class="px-4 text-xs opacity-70">{{ note }}</p>
     <div v-if="!selected || expanded" class="grid min-w-0 gap-3 border-t border-base-content/10 p-4">
-      <div v-if="selected" class="flex flex-wrap items-center gap-1">
-            <button v-if="scene === 'guild'" class="btn btn-md btn-ghost" type="button" data-qq="open" @click="emit('open', selected)">{{ t('config.remoteIm.qq.open') }}</button>
-                <button type="button" class="btn btn-md btn-ghost" data-qq="follow" @click="restoreDefaults">{{ t('config.remoteIm.qq.follow') }}</button>
-      </div>
-      <template v-else>
+      <button v-if="selected && scene === 'guild'" class="btn btn-md btn-ghost justify-self-start" type="button" data-qq="open" @click="emit('open', selected)">{{ t('config.remoteIm.qq.open') }}</button>
+      <template v-if="!selected">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
         <span class="truncate text-sm font-medium">{{ t(`config.remoteIm.qq.${scene}Defaults`) }}</span>
@@ -87,7 +84,7 @@
               </ConfigRowField>
             </template>
             <PaiQqGroupOptions v-else-if="scene === 'group'" :group="draft.group" :override="selected ? override : undefined" :full-messages="!!capabilities?.groupFullMessages" @patch="patch" />
-            <PaiQqBoards v-else-if="selected" :key="selected.id" :contact-id="selected.id" :ids="override.boardIds || emptyIds" :active="active && qqEnabled(selected, override)" @change="patch({ boardIds: $event })" />
+            <PaiQqBoards v-else-if="selected" :forum-subscribed="capabilities?.forumSubscribed ?? null" :key="selected.id" :contact-id="selected.id" :ids="override.boardIds || emptyIds" :every="override.everyThreadBoardIds || emptyIds" :active="active && qqEnabled(selected, override)" @change="setBoards" />
             <ConfigRowField v-if="scene !== 'guild'" :label="t(selected ? 'config.remoteIm.allowSendFiles' : 'config.remoteIm.qq.fileLimit')" :hint="selected && !draft[scene].allowSendFiles ? t('config.remoteIm.qq.fileOff') : ''">
               <input type="checkbox" class="toggle toggle-sm" :aria-label="t('config.remoteIm.allowSendFiles')" :checked="selected ? (override.allowSendFiles ?? selected.allowSendFiles) : draft[scene].allowSendFiles" :disabled="!!selected && !draft[scene].allowSendFiles" @change="setFiles" />
             </ConfigRowField>
@@ -100,7 +97,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AppConfig, PersonaProfile, QqContactOverride, QqSceneSettings, QqToolAccess, RemoteImChannelConfig, RemoteImContact, RemoteImContactGroup } from "../../../../../types/app";
 import AgentPersonaSelect from "../../../../shared/components/AgentPersonaSelect.vue";
@@ -125,6 +122,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const emptyIds: string[] = [];
 const note = ref("");
+watch(() => props.draft, () => { note.value = ""; });
 const ids = ref<string[]>([]);
 const batchAction = ref("enable");
 const defaults = computed(() => props.draft[props.scene]);
@@ -181,6 +179,9 @@ function patch(values: QqContactOverride) {
   for (const key of Object.keys(next) as (keyof QqContactOverride)[]) if (next[key] === undefined) delete next[key];
   defaults.value.contacts[selected.value.id] = next;
 }
+function setBoards(boardIds: string[], every: string[]) {
+  patch({ boardIds, everyThreadBoardIds: every.length ? every : undefined });
+}
 function setAgent(agentId: string) {
   if (selected.value) patch({ agentId }); else defaults.value.agentId = agentId;
 }
@@ -211,10 +212,6 @@ function followPatch(): QqContactOverride {
   if (props.scene !== "private") values.replyMode = undefined;
   if (props.scene === "group") Object.assign(values, { activationMode: undefined, activationKeywords: undefined, responseStrategy: undefined });
   return values;
-}
-function restoreDefaults() {
-  patch(followPatch());
-  note.value = t("config.remoteIm.qq.applied");
 }
 function applyBatch() {
   const action = batchAction.value;

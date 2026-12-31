@@ -228,6 +228,38 @@ mod qq_chat_activation_tests {
     }
 
     #[test]
+    fn qq_forum_first_reply_is_scoped_to_thread_and_current_board_policy() {
+        let (state, mut config, mut event) = fixture("guild");
+        let set_id = |event: &mut ChatPendingEvent, id: &str| {
+            event.sender_info.as_mut().expect("合成来源").platform_message_id = Some(id.into());
+        };
+        let claim = |event: &ChatPendingEvent| qq_claim_reply_event(&state, event);
+        set_id(&mut event, "forum:11:789:thread:11:a");
+        assert!(claim(&event).is_err(), "旧配置仅接受点名");
+        let entry = config.remote_im_channels[0].qq_scenes.guild.contacts.get_mut("record").expect("频道");
+        entry.every_thread_board_ids = vec!["456".into()];
+        state_write_config_cached(&state, &config).expect("每帖回复");
+        assert!(claim(&event).expect("无点名主帖").is_some());
+        let mut other = event.clone();
+        set_id(&mut other, "forum:12:789:thread:12:a");
+        assert!(!qq_guided_batch_compatible(&event, &other, None));
+        let both = collect_remote_im_sources_matching(
+            &[event.clone(), other.clone()], &[true, true], |_| true,
+        );
+        assert_eq!(both.len(), 2, "不能把同一板块的两个主帖当成同一回复目标");
+        set_id(&mut event, "forum:11:789:thread:11:m");
+        assert!(claim(&event).expect("重复点名主帖").is_none());
+        config.remote_im_channels[0].qq_scenes.guild.contacts.get_mut("record").expect("频道").every_thread_board_ids.clear();
+        state_write_config_cached(&state, &config).expect("切回仅点名");
+        assert!(claim(&other).is_err());
+        set_id(&mut event, "forum:11:789:post:13:a");
+        assert!(claim(&event).is_err());
+        set_id(&mut event, "forum:11:789:post:13:m");
+        assert!(claim(&event).expect("楼内点名").is_some());
+        assert!(claim(&event).expect("楼内重投").is_none());
+    }
+
+    #[test]
     fn qq_local_reminder_is_separate_and_cannot_activate() {
         for scene in ["private", "group", "guild"] {
             let (state, _, remote) = fixture(scene);

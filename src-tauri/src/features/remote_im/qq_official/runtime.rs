@@ -14,6 +14,7 @@ struct QqOfficialRuntimeState {
     last_error: Option<String>,
     /// 本次连接实际订阅了频道消息意图（来自已成功鉴权的 Identify 档位）。
     guild_subscribed: bool,
+    forum_subscribed: bool,
     /// 本次连接期间是否实际收到过 GROUP_MESSAGE_CREATE（普通群消息事件）。
     group_full_messages: bool,
 }
@@ -106,6 +107,7 @@ impl QqOfficialManager {
             } else {
                 // 连接断开后「已订阅频道」不再成立；群普通消息是观察结果，保留到渠道停止。
                 state.guild_subscribed = false;
+                state.forum_subscribed = false;
                 None
             };
         }
@@ -133,12 +135,13 @@ impl QqOfficialManager {
     }
 
     /// 鉴权完成后记录本次连接实际使用的频道订阅档。
-    async fn set_guild_subscription(&self, channel_id: &str, subscribed: bool) {
+    async fn set_guild_subscription(&self, channel_id: &str, plan: QqOfficialChannelIntentPlan) {
         let mut states = self.states.write().await;
         let state = states
             .entry(channel_id.to_string())
             .or_insert_with(QqOfficialRuntimeState::default);
-        state.guild_subscribed = subscribed;
+        state.guild_subscribed = plan.guild_subscribed();
+        state.forum_subscribed = plan == QqOfficialChannelIntentPlan::Forum;
     }
 
     /// 实际收到 GROUP_MESSAGE_CREATE 时记录「平台会投递普通群消息」。
@@ -157,6 +160,7 @@ impl QqOfficialManager {
             return QqOfficialSceneStatus::default();
         };
         QqOfficialSceneStatus {
+            forum_subscribed: state.connected && state.forum_subscribed,
             guild_subscribed: state.connected && state.guild_subscribed,
             group_full_messages: state.group_full_messages,
         }
@@ -293,6 +297,7 @@ impl QqOfficialManager {
             let mut states = self.states.write().await;
             if let Some(state) = states.get_mut(channel_id) {
                 state.guild_subscribed = false;
+                state.forum_subscribed = false;
                 state.group_full_messages = false;
             }
         }
@@ -355,7 +360,7 @@ impl QqOfficialManager {
             let mut stop_watch = stop_rx.clone();
             let mut resume = QqOfficialResumeState::default();
             // 频道消息意图档位：握手被拒时逐档降级，群聊与单聊始终保持可用。
-            let mut channel_intent = QqOfficialChannelIntentPlan::Public;
+            let mut channel_intent = QqOfficialChannelIntentPlan::Forum;
             let mut backoff_secs = QQ_OFFICIAL_RECONNECT_MIN_SECS;
             manager
                 .add_log(
@@ -623,17 +628,14 @@ async fn run_qq_official_ws_once(
                                     {
                                         resume.session_id = Some(session_id.to_string());
                                     }
-                                    let bot_id = data
-                                        .pointer("/user/id")
-                                        .and_then(Value::as_str)
-                                        .map(str::to_string);
+                                    let bot_id = qq_forum_id(&data["user"]["id"]);
                                     manager
                                         .set_state(channel_id, true, bot_id, None)
                                         .await;
                                     manager
                                         .set_guild_subscription(
                                             channel_id,
-                                            channel_intent.guild_subscribed(),
+                                            *channel_intent,
                                         )
                                         .await;
                                     manager

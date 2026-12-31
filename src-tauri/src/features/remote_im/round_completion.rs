@@ -58,7 +58,7 @@ fn remote_im_handle_persisted_event_after_history_flush_runtime(
         if contact.remote_contact_type == "guild" {
             let board = event.messages.first().and_then(|m| m.provider_meta.as_ref())
                 .and_then(|m| m.get("channelId")).and_then(Value::as_str);
-            return Ok(event.activate_assistant && board.is_some_and(|id| qq_board_allowed(channel, &contact, id)));
+            return Ok(event.activate_assistant && board.is_some_and(|id| qq_board_event_allowed(channel, &contact, id, sender.platform_message_id.as_deref())));
         }
     }
     // 秘书巡检已经判定并搬运过的引导消息直接放行：再跑一次入场判定会把激活翻回

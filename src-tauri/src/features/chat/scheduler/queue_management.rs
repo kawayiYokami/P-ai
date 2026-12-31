@@ -587,6 +587,10 @@ fn qq_guided_batch_compatible(
         return false;
     }
     match (a.remote_contact_type.trim(), b.remote_contact_type.trim()) {
+        // 同一论坛板块的不同帖子、楼内点名各有独立的回复目标。
+        ("guild", "guild") if [a, b].iter().any(|sender| {
+            sender.platform_message_id.as_deref().is_some_and(|id| id.starts_with("forum:"))
+        }) => false,
         ("guild", "guild") => qq_guild_event_board(first)
             .is_some_and(|board| qq_guild_event_board(next) == Some(board)),
         ("private", "private") => merge_private.is_some_and(|sender| {

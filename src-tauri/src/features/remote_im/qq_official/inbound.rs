@@ -29,6 +29,54 @@ fn qq_official_event_is_group_at(event_name: &str) -> bool {
     event_name == QQ_OFFICIAL_EVENT_GROUP_AT_MESSAGE_CREATE
 }
 
+fn qq_forum_id(value: &Value) -> Option<String> {
+    value.as_str().and_then(|s| qq_query_id(s).ok()).map(str::to_owned)
+        .or_else(|| value.as_u64().map(|n| n.to_string()))
+}
+
+// 仅识别腾讯结构化的指定用户提及。正文中的昵称、全体和角色组都不授权应答。
+fn qq_forum_message(event: &str, data: &Value, bot: &str) -> Option<Value> {
+    let kind = match event {
+        "FORUM_THREAD_CREATE" => "thread",
+        "FORUM_POST_CREATE" => "post",
+        "FORUM_REPLY_CREATE" => "reply",
+        _ => return None,
+    };
+    let author = qq_forum_id(&data["author_id"])?;
+    if bot.is_empty() || author == bot || author == "0" { return None; }
+    let info = data.get(format!("{kind}_info"))?;
+    let thread = qq_forum_id(&info["thread_id"])?;
+    let event_id = qq_forum_id(info.get(format!("{kind}_id"))?)?;
+    let mut mentioned = false;
+    let mut text = String::new();
+    for field in [&info["title"], &info["content"]] {
+        if let Some(plain) = field.as_str() { text.push_str(plain); }
+        for elem in field.as_array().into_iter().flatten() {
+            match elem["type"].as_u64() {
+                Some(1) => text.push_str(elem["text_info"]["text"].as_str().unwrap_or_default()),
+                Some(2) => {
+                    let at = &elem["at_info"];
+                    mentioned |= at["type"].as_u64() == Some(1)
+                        && qq_forum_id(&at["user_info"]["id"]).as_deref() == Some(bot);
+                }
+                Some(3) => text.push_str(elem["url_info"]["url"].as_str().unwrap_or_default()),
+                Some(10 | 11) => text.push_str("[附件]"),
+                _ => {}
+            }
+        }
+        if !text.is_empty() { text.push('\n'); }
+    }
+    if !mentioned && kind != "thread" { return None; }
+    let owner = if kind == "thread" { author.as_str() } else { "0" };
+    let flag = if mentioned { "m" } else { "a" };
+    let content = if text.trim().is_empty() { "[论坛消息，无文字]" } else { text.trim() };
+    Some(serde_json::json!({
+        "id":format!("forum:{thread}:{owner}:{kind}:{event_id}:{flag}"),
+        "author":{"id":author}, "content":content,
+        "channel_id":qq_forum_id(&data["channel_id"])?, "guild_id":qq_forum_id(&data["guild_id"])?
+    }))
+}
+
 /// 网关 Dispatch 事件分发入口。
 async fn qq_official_dispatch_event(
     channel: &RemoteImChannelConfig,
@@ -56,6 +104,12 @@ async fn qq_official_dispatch_event(
                 qq_official_event_is_group_at(event_name),
             )
             .await
+        }
+        "FORUM_THREAD_CREATE" | "FORUM_POST_CREATE" | "FORUM_REPLY_CREATE" => {
+            let bot = qq_official_manager().states.read().await.get(&channel.id)
+                .and_then(|entry| entry.bot_id.clone());
+            let Some(message) = bot.and_then(|id| qq_forum_message(event_name, data, &id)) else { return; };
+            qq_official_parse_and_enqueue_message(channel, state, &message, QqOfficialInboundScene::Channel, false).await
         }
         QQ_OFFICIAL_EVENT_AT_MESSAGE_CREATE => {
             qq_official_parse_and_enqueue_message(

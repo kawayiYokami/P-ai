@@ -63,12 +63,13 @@ const QQ_OFFICIAL_GROUP_PASSIVE_MAX_REPLIES: u32 = 5;
 const QQ_OFFICIAL_CHANNEL_PASSIVE_WINDOW_SECS: i64 = 5 * 60;
 const QQ_OFFICIAL_CHANNEL_PASSIVE_MAX_REPLIES: u32 = 5;
 
-/// 频道消息意图的订阅档位：公域 → 只保留群聊与单聊。
+/// 频道消息意图的订阅档位：私域论坛 → 公域 → 只保留群聊与单聊。
 ///
 /// 机器人没有对应频道权限时，QQ 网关会拒绝整条连接（op=9 INVALID_SESSION 或 close 4014），
 /// 连群聊与单聊也一起断掉；按档位逐级降级可以保证群私聊不受影响。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum QqOfficialChannelIntentPlan {
+    Forum,
     Public,
     Disabled,
 }
@@ -78,6 +79,7 @@ impl QqOfficialChannelIntentPlan {
     fn intents(self) -> i64 {
         let base = QQ_OFFICIAL_INTENT_GROUP_AND_C2C;
         match self {
+            Self::Forum => Self::Public.intents() | (1 << 28),
             Self::Public => base | QQ_OFFICIAL_INTENT_PUBLIC_GUILD_MESSAGES,
             Self::Disabled => base,
         }
@@ -85,12 +87,13 @@ impl QqOfficialChannelIntentPlan {
 
     /// 该档位是否真实订阅了频道消息意图（PUBLIC_GUILD_MESSAGES）。
     fn guild_subscribed(self) -> bool {
-        matches!(self, Self::Public)
+        matches!(self, Self::Forum | Self::Public)
     }
 
     /// 鉴权被拒后降一档；已经只保留群私聊意图时返回 None。
     fn fallback(self) -> Option<Self> {
         match self {
+            Self::Forum => Some(Self::Public),
             Self::Public => Some(Self::Disabled),
             Self::Disabled => None,
         }
@@ -98,6 +101,7 @@ impl QqOfficialChannelIntentPlan {
 
     fn label(self) -> &'static str {
         match self {
+            Self::Forum => "私域论坛与频道点名",
             Self::Public => "公域频道(PUBLIC_GUILD_MESSAGES)",
             Self::Disabled => "仅群聊与单聊",
         }
@@ -159,13 +163,14 @@ fn qq_official_json_i64(value: &Value) -> Option<i64> {
 
 /// QQ 官方机器人场景实际能力状态（供界面显示）。
 ///
-/// 两个字段都来自实际连接观察，不做静态假设：
+/// 各字段均来自实际连接观察，不做静态假设：
 /// - `guild_subscribed`：本次连接 Identify 实际订阅了频道消息意图且已鉴权完成；
 /// - `group_full_messages`：本次连接实际收到过 `GROUP_MESSAGE_CREATE` 普通群消息事件。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct QqOfficialSceneStatus {
     pub(crate) guild_subscribed: bool,
+    pub(crate) forum_subscribed: bool,
     pub(crate) group_full_messages: bool,
 }
 

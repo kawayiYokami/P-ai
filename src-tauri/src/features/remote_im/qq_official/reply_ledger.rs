@@ -7,6 +7,14 @@ enum QqReplyDelivery {
     Unknown,
 }
 
+// 同一主帖的点名标识不影响认领和记账。其他消息保留原始事件号。
+fn qq_reply_ledger_key(message_id: &str) -> std::borrow::Cow<'_, str> {
+    match qq_forum_target(message_id) {
+        Some(target) if target.root => format!("forum:thread:{}", target.thread_id).into(),
+        _ => message_id.into(),
+    }
+}
+
 /// 在阻塞线程调用。认领即消耗本次应答权，后续失败（包括记账失败）不释放它。
 fn qq_claim_reply_task(
     state: &AppState,
@@ -48,7 +56,7 @@ fn qq_claim_reply_task(
                 source.remote_contact_type,
                 source.remote_contact_id.trim(),
                 board,
-                message_id,
+                qq_reply_ledger_key(message_id),
                 conversation_id,
             ],
         )
@@ -163,7 +171,7 @@ async fn qq_record_delegate_result(
                         source.remote_contact_type,
                         source.remote_contact_id,
                         source.qq_board_id.as_deref().unwrap_or_default(),
-                        source.qq_message_id,
+                        source.qq_message_id.as_deref().map(qq_reply_ledger_key),
                         target,
                         contact_record_id,
                     ],
@@ -351,6 +359,21 @@ mod qq_reply_ledger_tests {
             ..source
         };
         assert!(qq_claim_reply_task(&state, &missing).is_err());
+    }
+
+    #[tokio::test]
+    async fn qq_forum_claim_can_record_the_original_trigger_after_deduplication() {
+        let (state, _, mut event, mut source) = fixture("guild");
+        let id = "forum:11:member:thread:11:a";
+        source.qq_message_id = Some(id.into());
+        event.sender_info.as_mut().expect("来源").platform_message_id = Some(id.into());
+        event.messages[0].provider_meta.as_mut().expect("原文")["origin"]["platform_message_id"] = id.into();
+        let task = claim(&state, &source);
+        qq_record_delegate_result(&state, &event, &source, &task, "回帖", QqReplyDelivery::Sent, "")
+            .await.expect("原帖应答留痕");
+        let meta = record(&state, &task).provider_meta.expect("会话记录");
+        assert_eq!(meta["question"], QUESTION);
+        assert_eq!(meta["answer"], "回帖");
     }
 
     #[tokio::test]

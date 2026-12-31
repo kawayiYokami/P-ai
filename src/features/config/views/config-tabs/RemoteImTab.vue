@@ -91,6 +91,8 @@
               <option v-for="key in qqSceneKeys" :key="key" :value="key">{{ t(`config.remoteIm.qq.${key}Defaults`) }}</option>
             </select>
             <div v-if="detailTab === 'contacts' ? qqHasDrafts : channelDirty" class="ml-auto flex flex-wrap items-center gap-2">
+              <button v-if="detailTab === 'contacts'" type="button" class="btn btn-md btn-ghost" data-qq="reset"
+                :disabled="saving || qqBusy || contactSaving" @click="discardContactChanges">{{ t('common.reset') }}</button>
               <button type="button" class="btn btn-md btn-primary gap-1.5" data-qq="save" :disabled="saving || qqBusy || contactSaving" @click="detailTab === 'contacts' ? saveQqScenes(qqSceneKeys) : saveChannels()">
                 <AppIcon name="save" class="size-4" />{{ t('common.save') }}
               </button>
@@ -3811,6 +3813,15 @@ function onContactRemoveSecondary(path: string) {
   }
 }
 
+function discardContactChanges() {
+  if (isQq.value) {
+    resetQqDrafts();
+    qqWorkspaces.value = {};
+    qqError.value = "";
+  }
+  resetContactDraft();
+}
+
 function resetContactDraft() {
   syncSelectedContactDraft();
 }
@@ -4727,10 +4738,7 @@ onMounted(() => {
     priority: 10,
     isDirty: () => isQq.value ? qqHasDrafts.value : contactDraftDirty.value,
     onSave: async () => saveContactDraft(),
-    onDiscard: () => {
-      if (isQq.value) { resetQqDrafts(); qqWorkspaces.value = {}; }
-      resetContactDraft();
-    },
+    onDiscard: discardContactChanges,
   });
   if (channels.value.length > 0 && !selectedChannelId.value) {
     selectedChannelId.value = channels.value[0].id;

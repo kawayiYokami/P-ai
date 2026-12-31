@@ -27,7 +27,7 @@ const narrow = ref(false);
 const fail = ref(false);
 const generation = ref(0);
 const avatars = {};
-const capabilities = reactive({ guildSubscribed: true, groupFullMessages: false });
+const capabilities = reactive({ guildSubscribed: true, forumSubscribed: true, groupFullMessages: false });
 const personas: PersonaProfile[] = [
   { id: "jade", name: "小玉", systemPrompt: "", createdAt: "", updatedAt: "" },
   { id: "sun", name: "黎明", systemPrompt: "", createdAt: "", updatedAt: "" },
@@ -101,7 +101,7 @@ async function invoke<T>(command: string, args?: Record<string, unknown>): Promi
     case "remoteIm.contact.conversationModel": return { conversationExists: true, conversationId: `demo-chat-${input.contactId}` } as T;
     case "qq_official_list_guild_boards":
       if (fail.value) throw new Error("模拟子频道同步失败");
-      return [{ id: "101", name: "使用答疑", kind: 0 }, { id: "102", name: "功能反馈", kind: 0 }, { id: "103", name: "语音讨论", kind: 2 }] as T;
+      return [{ id: "101", name: "使用答疑", kind: 0 }, { id: "102", name: "功能反馈", kind: 0 }, { id: "103", name: "语音讨论", kind: 2 }, { id: "104", name: "问题反馈论坛", kind: 10007 }] as T;
     case "qq_official_sync_channel_contacts":
       if (fail.value) throw new Error("模拟连接中断");
       return { channelId: channel.id, totalGuilds: 3, createdContacts: 0, existingContacts: 3, failedContacts: 0, groups: 2 } as T;

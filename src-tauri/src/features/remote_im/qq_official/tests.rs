@@ -173,7 +173,10 @@ mod qq_official_tests {
 
     #[test]
     fn channel_intent_plan_degrades_to_group_and_c2c_only() {
-        let public = QqOfficialChannelIntentPlan::Public;
+        let forum = QqOfficialChannelIntentPlan::Forum;
+        let public = forum.fallback().expect("论坛不可用时仍保留文字频道");
+        assert_eq!(forum.intents(), public.intents() | (1 << 28));
+        assert!(forum.guild_subscribed());
         assert_eq!(
             public.intents(),
             QQ_OFFICIAL_INTENT_GROUP_AND_C2C | QQ_OFFICIAL_INTENT_PUBLIC_GUILD_MESSAGES
@@ -186,6 +189,25 @@ mod qq_official_tests {
 
         assert!(public.guild_subscribed());
         assert!(!disabled.guild_subscribed());
+    }
+
+    #[test]
+    fn qq_forum_recognizes_only_real_mentions_and_new_threads() {
+        let mut input = json!({"guild_id":47129941624960822_u64,"channel_id":123,"author_id":456,
+            "thread_info":{"thread_id":"B_a-1","title":[{"type":1,"text_info":{"text":"问题"}}],
+            "content":[{"type":1,"text_info":{"text":"@机器人"}}]}});
+        let root = qq_forum_message("FORUM_THREAD_CREATE", &input, "789").expect("主帖");
+        assert_eq!(root["id"], "forum:B_a-1:456:thread:B_a-1:a");
+        let parsed = qq_official_parse_inbound_identity(&root, QqOfficialInboundScene::Channel).expect("频道");
+        assert_eq!(parsed.remote_contact_id, "47129941624960822");
+        assert_eq!(parsed.content, "问题\n@机器人");
+        assert!(qq_forum_message("FORUM_THREAD_UPDATE", &input, "789").is_none());
+        assert!(qq_forum_message("FORUM_THREAD_CREATE", &input, "456").is_none());
+        input["post_info"] = json!({"thread_id":"B_a-1","post_id":"c_2","content":[
+            {"type":2,"at_info":{"type":1,"user_info":{"id":"789"}}}]});
+        assert!(qq_forum_message("FORUM_POST_CREATE", &input, "111").is_none());
+        let post = qq_forum_message("FORUM_POST_CREATE", &input, "789").expect("楼内点名");
+        assert_eq!(post["id"], "forum:B_a-1:0:post:c_2:m");
     }
 
     #[test]
@@ -722,7 +744,10 @@ mod qq_official_tests {
         assert!(!initial.group_full_messages);
 
         manager.set_state("qq-channel", true, None, None).await;
-        manager.set_guild_subscription("qq-channel", true).await;
+        manager.set_guild_subscription("qq-channel", QqOfficialChannelIntentPlan::Forum).await;
+        assert!(manager.scene_status("qq-channel").await.forum_subscribed);
+        manager.set_guild_subscription("qq-channel", QqOfficialChannelIntentPlan::Public).await;
+        assert!(!manager.scene_status("qq-channel").await.forum_subscribed);
         let subscribed = manager.scene_status("qq-channel").await;
         assert!(subscribed.guild_subscribed);
         assert!(!subscribed.group_full_messages);
@@ -734,7 +759,7 @@ mod qq_official_tests {
         assert!(observed.group_full_messages);
         assert_eq!(
             serde_json::to_value(observed).expect("序列化场景状态"),
-            json!({ "guildSubscribed": true, "groupFullMessages": true })
+            json!({ "guildSubscribed": true, "forumSubscribed": false, "groupFullMessages": true })
         );
 
         // 断线后频道订阅不再成立；渠道停止后连群消息观察也清零。

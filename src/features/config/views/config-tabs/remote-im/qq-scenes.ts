@@ -5,7 +5,7 @@ import { createQqSceneSettings } from "./helpers";
 
 export const qqSceneKeys = ["private", "group", "guild"] as const;
 export type QqScene = typeof qqSceneKeys[number];
-export type QqCapabilities = { guildSubscribed: boolean; groupFullMessages: boolean };
+export type QqCapabilities = { guildSubscribed: boolean; forumSubscribed?: boolean; groupFullMessages: boolean };
 export type QqBoard = { id: string; name: string; kind: number };
 export type QqClipboard = { channelId: string; scene: QqScene; sourceId: string; patch: QqContactOverride };
 export const remoteImTransport: InjectionKey<{

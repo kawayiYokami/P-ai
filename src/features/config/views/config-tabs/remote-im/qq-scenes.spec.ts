@@ -32,7 +32,7 @@ describe("QQ 独立接管设置", () => {
   it("跨类或跨机器人批量拒绝全部修改；只允许对应场景字段", () => {
     const draft = createQqSceneSettings();
     for (const id of ["g", "b", "dm", "missing"]) expect(applyQqBatch("a", "guild", items, ["s", id], draft, { enabled: true })).toBe(false);
-    for (const patch of [{ boardIds: ["123"] }, { toolAccess: "manage" as const }, { allowSendFiles: true }, { activationMode: "always" }]) {
+    for (const patch of [{ everyThreadBoardIds: ["123"] }, { boardIds: ["123"] }, { toolAccess: "manage" as const }, { allowSendFiles: true }, { activationMode: "always" }]) {
       expect(applyQqBatch("a", "guild", items, ["s"], draft, patch)).toBe(false);
     }
     expect(draft).toEqual(createQqSceneSettings());
@@ -40,7 +40,7 @@ describe("QQ 独立接管设置", () => {
   it("频道粘贴保留各自授权与子频道，自动绑定的人格不进入模板", () => {
     const draft = createQqSceneSettings();
     draft.guild.contacts.t = { boardIds: ["201"], toolAccess: "off", enabled: false, agentId: "old" };
-    const clipboard = copyQqPreferences("guild", items[2], { boardIds: ["202"], enabled: true, toolAccess: "manage", responseGuidance: "公示" });
+    const clipboard = copyQqPreferences("guild", items[2], { boardIds: ["202"], everyThreadBoardIds: ["202"], enabled: true, toolAccess: "manage", responseGuidance: "公示" });
     expect(canApplyQqPreferences(clipboard, "a", "group", items)).toBe(false);
     expect(canApplyQqPreferences(clipboard, "b", "guild", items)).toBe(false);
     expect(canApplyQqPreferences(clipboard, "a", "guild", items)).toBe(true);
@@ -71,7 +71,7 @@ describe("QQ 独立接管设置", () => {
     const editor = useQqSceneDrafts(current, persist);
     editor.draft.value.private.agentId = "p";
     editor.draft.value.group.behavior.patienceSeconds = 45;
-    editor.draft.value.guild.contacts.s = { enabled: true, boardIds: ["101"] };
+    editor.draft.value.guild.contacts.s = { enabled: true, boardIds: ["101"], everyThreadBoardIds: ["101"] };
     editor.draft.value.guild.enabled = false;
     expect(persist).not.toHaveBeenCalled();
     expect(await editor.save(["guild"])).toBe(true);

@@ -276,7 +276,7 @@ fn qq_check_remote_source(
     ) {
         ("private" | "group", None) => Ok(()),
         ("guild", Some(board))
-            if qq_query_id(board).is_ok() && qq_board_allowed(channel, contact, board) =>
+            if qq_query_id(board).is_ok() && qq_board_event_allowed(channel, contact, board, source.qq_message_id.as_deref()) =>
         {
             Ok(())
         }

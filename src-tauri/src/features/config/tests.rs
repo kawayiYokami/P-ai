@@ -5075,7 +5075,7 @@ reasoningEfforts = ["low", "high"]
                     "contacts": {"g1": {"activationMode": "keyword", "activationKeywords": [],
                         "responseStrategy": "always_reply", "enabled": false}}},
                 "guild": {"agentId": "c", "responseGuidance": "频道", "toolAccess": "manage",
-                    "contacts": {"c1": {"boardIds": ["board"], "toolAccess": "read"}}}
+                    "contacts": {"c1": {"boardIds": ["board", "forum"], "everyThreadBoardIds": ["forum"], "toolAccess": "read"}}}
             }
         }))
         .expect("构造三场景渠道");
@@ -5091,6 +5091,7 @@ reasoningEfforts = ["low", "high"]
         assert_eq!(bot.short_id, Some(11));
         assert_eq!(bot.name, "bot");
         assert_eq!(bot.qq_scenes, expected);
+        assert_eq!(bot.qq_scenes.guild.contacts["c1"].every_thread_board_ids, ["forum"]);
         assert_eq!(bot.qq_scenes.group.contacts["g1"].activation_keywords, Some(Vec::new()));
         assert_eq!(bot.qq_scenes.private.contacts["p1"].allow_send_files, Some(false));
         bot.qq_scenes.group.enabled = false;

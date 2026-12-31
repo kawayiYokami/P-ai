@@ -66,6 +66,51 @@ fn qq_board_allowed(
             .is_some_and(|item| item.board_ids.iter().any(|id| id == board_id))
 }
 
+/// 论坛网关事件没有可用于文字频道回复的消息号。保留主题、作者和事件身份，
+/// 让直接对话与委托沿用同一条来源校验和认领路径。
+struct QqForumTarget<'a> {
+    thread_id: &'a str,
+    thread_author: &'a str,
+    mentioned: bool,
+    root: bool,
+}
+
+fn qq_forum_target(id: &str) -> Option<QqForumTarget<'_>> {
+    let mut parts = id.strip_prefix("forum:")?.split(':');
+    let thread_id = qq_query_id(parts.next()?).ok()?;
+    let thread_author = qq_query_id(parts.next()?).ok()?;
+    let kind = parts.next()?;
+    let event_id = qq_query_id(parts.next()?).ok()?;
+    let mentioned = match parts.next()? {
+        "m" => true,
+        "a" if kind == "thread" => false,
+        _ => return None,
+    };
+    if parts.next().is_some() { return None; }
+    let root = match kind {
+        "thread" if thread_id == event_id => true,
+        "post" | "reply" => false,
+        _ => return None,
+    };
+    Some(QqForumTarget { thread_id, thread_author, mentioned, root })
+}
+
+fn qq_board_event_allowed(
+    channel: &RemoteImChannelConfig,
+    contact: &RemoteImContact,
+    board: &str,
+    message_id: Option<&str>,
+) -> bool {
+    if !qq_board_allowed(channel, contact, board) { return false; }
+    let Some(id) = message_id else { return false; };
+    if !id.starts_with("forum:") { return true; }
+    qq_forum_target(id).is_some_and(|target| {
+        target.mentioned || qq_scene_override(channel, contact).is_some_and(|item| {
+            item.every_thread_board_ids.iter().any(|id| id == board)
+        })
+    })
+}
+
 fn qq_contact_files_allowed(channel: &RemoteImChannelConfig, contact: &RemoteImContact) -> bool {
     let ceiling = match contact.remote_contact_type.as_str() {
         "private" => channel.qq_scenes.private.allow_send_files,
@@ -188,7 +233,9 @@ fn qq_accept_inbound(
     }
     match input.remote_contact_type.as_str() {
         "private" | "group" => true,
-        "guild" => qq_input_board(input).is_some_and(|id| qq_board_allowed(channel, contact, id)),
+        "guild" => qq_input_board(input).is_some_and(|id| {
+            qq_board_event_allowed(channel, contact, id, input.platform_message_id.as_deref())
+        }),
         _ => false,
     }
 }
@@ -283,6 +330,9 @@ fn qq_validate_scene_changes(
                             || item.response_strategy.is_some())
                 {
                     return Err("该设置不适用于当前 QQ 会话类型".into());
+                }
+                if item.every_thread_board_ids.iter().any(|id| !item.board_ids.contains(id)) {
+                    return Err("每帖回复只能用于已接管的子频道".into());
                 }
                 for board in &item.board_ids {
                     qq_query_id(board)?;

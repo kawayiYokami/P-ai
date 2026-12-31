@@ -464,6 +464,7 @@ export type QqContactOverride = {
   agentId?: string;
   responseGuidance?: string;
   boardIds?: string[];
+  everyThreadBoardIds?: string[];
   toolAccess?: QqToolAccess;
   activationMode?: string;
   activationKeywords?: string[];

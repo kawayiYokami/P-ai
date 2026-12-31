@@ -171,6 +171,16 @@ async fn qq_official_post_message_body(
         credentials.api_base_url(),
         scope.api_path(openid, "messages")
     );
+    let response_body = qq_post_json(&client, &url, access_token, body).await?;
+    Ok(response_body.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_owned())
+}
+
+async fn qq_post_json(
+    client: &reqwest::Client,
+    url: &str,
+    access_token: &str,
+    body: &Value,
+) -> Result<Value, RemoteImSdkSendError> {
     let response = client
         .post(url)
         .header(
@@ -190,7 +200,99 @@ async fn qq_official_post_message_body(
     }
     let response_body = response.json::<Value>().await
         .map_err(|err| RemoteImSdkSendError::uncertain(format!("解析发送响应失败: {err}")))?;
-    Ok(response_body.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_owned())
+    Ok(response_body)
+}
+
+// 私域论坛的评论接口只接受主帖作者；楼内点名者不能代替原作者。
+async fn qq_post_forum_comment(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    reply: &QqOfficialReply<'_>,
+    text: &str,
+) -> Result<String, RemoteImSdkSendError> {
+    let target = qq_forum_target(reply.message_id).ok_or("论坛触发消息格式无效")?;
+    let board = qq_query_id(reply.openid)?;
+    let url = format!("{base}/channels/{board}/threads/{}", target.thread_id);
+    let author = if target.thread_author == "0" {
+        let detail = client.get(&url)
+            .header(reqwest::header::AUTHORIZATION, format!("QQBot {token}"))
+            .send().await.and_then(reqwest::Response::error_for_status)
+            .map_err(|err| format!("查询 QQ 主帖失败：{err}"))?
+            .json::<Value>().await.map_err(|err| format!("解析 QQ 主帖失败：{err}"))?;
+        let thread = &detail["thread"];
+        let id = thread.pointer("/thread_info/thread_id").or_else(|| thread.get("thread_id"));
+        if id.and_then(Value::as_str) != Some(target.thread_id) {
+            return Err("QQ 返回的主帖与触发帖子不匹配".into());
+        }
+        let value = &thread["author_id"];
+        let author = value.as_str().map(str::to_owned).or_else(|| value.as_u64().map(|n| n.to_string()))
+            .filter(|id| id != "0").ok_or("QQ 未返回主帖作者")?;
+        qq_query_id(&author)?;
+        author
+    } else {
+        target.thread_author.to_owned()
+    };
+    let body = serde_json::json!({ "thread_author": author, "content": text });
+    qq_official_manager().claim_passive_reply(reply).await?;
+    let result = qq_post_json(client, &format!("{url}/comment"), token, &body).await?;
+    let task = &result["task_id"];
+    task.as_str().map(str::to_owned).or_else(|| task.as_u64().map(|id| id.to_string()))
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| RemoteImSdkSendError::uncertain("QQ 未返回评论任务号"))
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn qq_forum_comment_uses_original_author_and_only_posts_to_thread() {
+    use httpmock::prelude::*;
+    let server = MockServer::start_async().await;
+    let detail = server.mock_async(|when, then| {
+        when.method(GET).path("/channels/456/threads/B_11");
+        then.json_body(serde_json::json!({"thread":{"thread_info":{"thread_id":"B_11"},"author_id":789}}));
+    }).await;
+    let comment = server.mock_async(|when, then| {
+        when.method(POST).path("/channels/456/threads/B_11/comment")
+            .json_body(serde_json::json!({"thread_author":"789","content":"答复"}));
+        then.json_body(serde_json::json!({"task_id":"task1"}));
+    }).await;
+    let reply = QqOfficialReply { channel_id: "forum-test", openid: "456", scope: QqOfficialSendScope::Channel,
+        message_id: "forum:B_11:0:post:c_22:m" };
+    qq_official_manager().record_passive_context(reply.channel_id, reply.openid, reply.message_id).await;
+    let client = reqwest::Client::builder().no_proxy().build().expect("本地客户端");
+    let result = qq_post_forum_comment(&client, &server.base_url(), "mock", &reply, "答复").await;
+    assert_eq!(result.expect("原帖评论回执"), "task1");
+    detail.assert_async().await;
+    comment.assert_async().await;
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn qq_forum_comment_does_not_retry_unknown_delivery_or_fall_back_to_chat() {
+    use httpmock::prelude::*;
+    let server = MockServer::start_async().await;
+    let client = reqwest::Client::builder().no_proxy().build().expect("本地客户端");
+    let chat = server.mock_async(|when, then| {
+        when.method(POST).path("/channels/456/messages");
+        then.status(200);
+    }).await;
+    for (status, expected) in [(403, RemoteImSdkSendErrorKind::DefinitelyNotSent),
+                               (200, RemoteImSdkSendErrorKind::Uncertain)] {
+        let id = format!("forum:B_{status}:789:thread:B_{status}:a");
+        let reply = QqOfficialReply { channel_id: "forum-failure", openid: "456",
+            scope: QqOfficialSendScope::Channel, message_id: &id };
+        qq_official_manager().record_passive_context(reply.channel_id, reply.openid, &id).await;
+        let comment = server.mock_async(|when, then| {
+            when.method(POST).path(format!("/channels/456/threads/B_{status}/comment"))
+                .json_body(serde_json::json!({"thread_author":"789","content":"首答"}));
+            then.status(status).json_body(serde_json::json!({}));
+        }).await;
+        let err = qq_post_forum_comment(&client, &server.base_url(), "mock", &reply, "首答")
+            .await.expect_err("缺少有效回执");
+        assert_eq!(err.kind, expected);
+        comment.assert_async().await;
+    }
+    chat.assert_calls_async(0).await;
 }
 
 struct QqOfficialReply<'a> {
@@ -493,6 +595,10 @@ async fn qq_official_send_outbound_inner(
     if scope == QqOfficialSendScope::Channel {
         let text = qq_official_channel_text_from_items(&items)
             .map_err(RemoteImSdkSendError::definitely_not_sent)?;
+        if message_id.starts_with("forum:") {
+            let client = qq_official_build_http_client(&credentials)?;
+            return qq_post_forum_comment(&client, credentials.api_base_url(), &access_token, &reply, &text).await;
+        }
         return reply
             .send(
                 &credentials,

@@ -109,6 +109,11 @@ fn collect_remote_im_sources_matching(
                 "::{}",
                 source.qq_board_id.as_deref().unwrap_or_default()
             ));
+            // 论坛内每次点名和每个新帖都有独立的评论目标，不按子频道合并。
+            if let Some(id) = source.qq_message_id.as_deref().filter(|id| id.starts_with("forum:")) {
+                source_key.push_str("::");
+                source_key.push_str(id);
+            }
         }
         if let Some(&index) = activated_remote_im_source_keys.get(&source_key) {
             // 合并同一来源的连续消息时只认这一批实际激活事件，绝不查会话历史。

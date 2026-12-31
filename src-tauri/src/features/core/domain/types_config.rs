@@ -1328,6 +1328,9 @@ struct QqContactOverride {
     response_guidance: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     board_ids: Vec<String>,
+    /// 已授权子频道中，允许无点名新帖首答的子集。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    every_thread_board_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_access: Option<QqToolAccess>,
     #[serde(skip_serializing_if = "Option::is_none")]
