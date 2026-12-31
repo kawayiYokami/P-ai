@@ -24,6 +24,7 @@ import { hasUsableTextLlm } from "../config/quick-setup/usable-text-llm";
 function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     hotkey: "Alt+·",
+    redaction: { builtins: [], custom: [] },
     uiLanguage: "zh-CN",
     uiFont: "auto",
     codeFont: "auto",

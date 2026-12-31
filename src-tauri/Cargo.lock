@@ -2055,6 +2055,7 @@ dependencies = [
  "os_info",
  "pai-exec",
  "pai-ptc",
+ "pai-redaction",
  "parking_lot 0.13.0",
  "pdf_oxide",
  "qrcode",
@@ -5774,6 +5775,17 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "pai-redaction"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "regex-syntax",
+ "ring",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,6 +1,7 @@
 # 外部 agent 执行者是独立 crate（AGENTS.md R1：新功能域不并进主编译单元）。
 [workspace]
 members = [
+    "crates/pai-redaction",
     "crates/pai-exec",
     "crates/pai-ptc",
     "crates/llm-browser",
@@ -63,6 +64,7 @@ tauri-plugin-log = "=2.10.2"
 time = { version = "=0.3.55", features = ["local-offset"] }
 rmcp = { version = "=3.11.0", features = ["auth", "client", "macros", "transport-child-process", "transport-io", "transport-streamable-http-client", "transport-streamable-http-client-reqwest"] }
 async-trait = "=0.1.92"
+pai-redaction = { path = "crates/pai-redaction" }
 pai-exec = { path = "crates/pai-exec" }
 pai-ptc = { path = "crates/pai-ptc" }
 llm-browser = { path = "crates/llm-browser" }

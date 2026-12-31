@@ -862,7 +862,8 @@ async fn invoke_quick_model_reply_with_prepared_prompt(
             &model_name,
             request_api_key.clone(),
         );
-        let request = build_provider_genai_request(&prepared)?;
+        let mut request = build_provider_genai_request(&prepared)?;
+        let redaction = mask_chat_request(&mut request, Some(state), None, false)?;
         let stream_guard = StreamFailureGuard::new(Some(state.data_path.clone()), None);
         let options = stream_guard
             .attach(build_provider_genai_chat_options(&resolved_api, adapter_kind, true, None, true));
@@ -879,8 +880,9 @@ async fn invoke_quick_model_reply_with_prepared_prompt(
             .stream;
         // 快速模型不走主调度重试：on_delta 为空不可能推送，这里只为满足签名。
         let mut no_delta_pushed = false;
-        collect_streaming_model_reply_genai(
+        collect_chat_stream_redacted(
             &mut stream,
+            redaction,
             None,
             None,
             None,

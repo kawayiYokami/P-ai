@@ -21,6 +21,7 @@ type PersistenceOptions = Parameters<typeof useConfigPersistence>[0];
 function createConfig(): AppConfig {
   return {
     hotkey: "Alt+·",
+    redaction: { builtins: [], custom: [] },
     uiLanguage: "zh-CN",
     uiFont: "auto",
     codeFont: "auto",

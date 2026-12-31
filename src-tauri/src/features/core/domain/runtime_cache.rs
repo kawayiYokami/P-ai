@@ -10,6 +10,26 @@ struct CacheReadDetail {
     total_ms: u64,
 }
 
+// 与配置缓存同步发布编译结果；错误也保留，不能退回不脱敏的请求。
+type ChatRedactionEngine = Result<pai_redaction::Engine, String>;
+static CHAT_REDACTION: std::sync::RwLock<Option<(pai_redaction::Config, ChatRedactionEngine)>> =
+    std::sync::RwLock::new(None);
+
+fn publish_chat_redaction(config: &pai_redaction::Config) {
+    let mut current = CHAT_REDACTION.write().unwrap_or_else(|err| err.into_inner());
+    if current.as_ref().is_some_and(|(old, engine)| old == config && engine.is_ok()) {
+        return;
+    }
+    let engine = config.compile().map_err(|err| err.to_string());
+    *current = Some((config.clone(), engine));
+}
+
+fn chat_redaction_session() -> Result<pai_redaction::Session, String> {
+    let current = CHAT_REDACTION.read().map_err(|_| "无法读取脱敏规则".to_owned())?;
+    let (_, engine) = current.as_ref().ok_or("脱敏设置尚未加载")?;
+    engine.as_ref().map(|engine| engine.session()).map_err(Clone::clone)
+}
+
 fn state_read_config_cached_with_detail(
     state: &AppState,
 ) -> Result<(AppConfig, CacheReadDetail), String> {
@@ -69,6 +89,7 @@ fn state_read_config_cached_with_detail(
         .as_millis()
         .min(u128::from(u64::MAX)) as u64;
     let cache_write_started = std::time::Instant::now();
+    publish_chat_redaction(&config.redaction);
     *state
         .cached_config
         .lock()
@@ -121,6 +142,7 @@ fn lock_app_data_persist_write(state: &AppState) -> Result<std::sync::MutexGuard
 fn write_config_cached_locked(state: &AppState, config: &AppConfig) -> Result<(), String> {
     write_config(&state.config_path, config)?;
     let disk_signature = config_files_signature(&state.config_path);
+    publish_chat_redaction(&config.redaction);
     *state
         .cached_config
         .lock()

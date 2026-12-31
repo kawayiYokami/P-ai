@@ -14,6 +14,7 @@ vi.mock("../../../services/tauri-api", () => ({
 function makeConfig(): AppConfig {
   return {
     hotkey: "Alt+·",
+    redaction: { builtins: [], custom: [] },
     uiLanguage: "zh-CN",
     uiFont: "auto",
     codeFont: "auto",

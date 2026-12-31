@@ -850,7 +850,11 @@ fn startup_window_label_for_config(_config: &AppConfig) -> &'static str {
 /// 归一化整份配置。
 fn normalize_app_config(config: &mut AppConfig) {
     if config.api_configs.is_empty() && config.api_providers.is_empty() {
-        *config = AppConfig::default();
+        // 供应商缺失不应重置用户明确选择的隐私规则。
+        *config = AppConfig {
+            redaction: std::mem::take(&mut config.redaction),
+            ..Default::default()
+        };
         return;
     }
     migrate_legacy_api_configs_into_providers(config);

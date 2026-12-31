@@ -1696,7 +1696,34 @@ maxOutputTokens = 8192
         );
     }
 
-    /// 写盘：用户设定要留，运行态与派生数据一个键都不许出现。
+    /// 脱敏默认全关；显式启用后保存、回读和当前请求必须一致。
+    #[test]
+    fn redaction_settings_round_trip_and_apply_on_save() {
+        let state = config_test_state();
+        let mut config: AppConfig = serde_json::from_value(serde_json::json!({"hotkey":"Alt+Q"}))
+            .expect("legacy settings");
+        assert_eq!(config.redaction, AppConfig::default().redaction);
+        assert!(config.redaction.builtins.is_empty());
+        assert!(config.redaction.custom.is_empty());
+        state_write_config_cached(&state, &config).expect("save defaults");
+        let mut disabled = chat_redaction_session().expect("default session");
+        assert_eq!(disabled.mask("password=sample123"), "password=sample123");
+        config.redaction = serde_json::from_value(serde_json::json!({
+            "builtins": [], "custom": [
+                {"enabled":true,"kind":"literal","pattern":"示例项目","label":"project_name"},
+                {"enabled":true,"kind":"literal","pattern":"旧规则"}
+            ]
+        })).expect("custom settings");
+        state_write_config_cached(&state, &config).expect("save");
+        assert_eq!(read_config(&state.config_path).expect("reload").redaction, config.redaction);
+        let mut session = chat_redaction_session().expect("live session");
+        let masked = session.mask("示例项目");
+        assert!(masked.starts_with("{{PROJECT_NAME_") && masked.ends_with("}}"));
+        assert!(session.mask("旧规则").starts_with("{{CUSTOM_"));
+        assert!(!masked.contains("示例项目"));
+        assert_eq!(session.restore(&masked), "示例项目");
+    }
+
     #[test]
     fn write_config_should_not_persist_runtime_or_derived_keys() {
         let state = config_test_state();

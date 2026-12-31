@@ -1,3 +1,4 @@
+import { copyRedaction } from "../types/redaction";
 import { computed } from "vue";
 import { describe, expect, it } from "vitest";
 import type { AppConfig } from "../../../types/app";
@@ -14,6 +15,7 @@ function createConfig(): AppConfig {
   });
   return {
     hotkey: "Alt+·",
+    redaction: copyRedaction(),
     uiLanguage: "zh-CN",
     uiFont: "auto",
     codeFont: "auto",
@@ -48,6 +50,30 @@ function createConfig(): AppConfig {
     apiConfigs: [],
   };
 }
+
+describe("redaction", () => {
+  it("缺省全部关闭，显式清空与停用的表达式随保存载荷和快照往返", () => {
+    const config = createConfig();
+    const core = useConfigCore({ config, textCapableApiConfigs: computed(() => []) });
+    expect(config.redaction).toEqual({ builtins: [], custom: [] });
+    config.redaction.builtins.push("token", "email");
+    expect(core.buildConfigPayload().redaction.builtins).toEqual(["email", "token"]);
+    const before = core.buildConfigSnapshotJson();
+    config.redaction.builtins.reverse();
+    expect(core.buildConfigSnapshotJson()).toBe(before);
+    config.redaction.builtins = [];
+    config.redaction.custom.push({ enabled: false, kind: "regex", pattern: " demo+ ", label: "" });
+    const unlabeled = core.buildConfigSnapshotJson();
+    config.redaction.custom[0].label = "Project_2";
+    expect(core.buildConfigSnapshotJson()).not.toBe(unlabeled);
+    expect(core.buildConfigSnapshotJson()).not.toBe(before);
+    expect(JSON.parse(core.buildConfigSnapshotJson()).redaction).toEqual(config.redaction);
+    const payload = core.buildConfigPayload();
+    expect(payload.redaction).toEqual(config.redaction);
+    config.redaction.custom[0].pattern = "changed";
+    expect(payload.redaction.custom[0].pattern).toBe(" demo+ ");
+  });
+});
 
 describe("useConfigCore image generation", () => {
   it("应在保存载荷和脏检查快照中保留独立生图与生视频配置", () => {

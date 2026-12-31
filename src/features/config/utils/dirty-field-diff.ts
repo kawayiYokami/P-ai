@@ -74,6 +74,14 @@ function walk(
 ): void {
   if (out.length >= DIRTY_DETAIL_MAX_ITEMS) return;
 
+  // 整组新增、删除也不能把自定义规则序列化进变更明细。
+  if (path === "redaction" || path.endsWith(".redaction")) {
+    if (JSON.stringify(saved) !== JSON.stringify(current)) {
+      out.push({ path, before: "***", after: "***" });
+    }
+    return;
+  }
+
   if (isPlainRecord(saved) && isPlainRecord(current)) {
     const keys = [...new Set([...Object.keys(saved), ...Object.keys(current)])].sort();
     for (const key of keys) {

@@ -877,6 +877,7 @@ fn save_config_inner(
     if config.api_configs.is_empty() && config.api_providers.is_empty() {
         return Err("至少需要配置一个 API 供应商。".to_string());
     }
+    config.redaction.compile().map_err(|error| error.to_string())?;
     let mut config = config;
     normalize_app_config(&mut config);
     remote_im_migrate_channel_private_states(&state, &mut config)?;

@@ -1,3 +1,4 @@
+import { copyRedaction } from "../types/redaction";
 import type { Ref } from "vue";
 import type { AppConfig, PersonaProfile } from "../../../types/app";
 import {
@@ -28,6 +29,7 @@ function normalizeWebAccessPort(value: unknown): number {
  */
 export const CONFIG_BOOTSTRAP_SYNC_FIELDS = [
   "hotkey",
+  "redaction",
   "uiLanguage",
   "uiFont",
   "codeFont",
@@ -126,6 +128,7 @@ export function applyConfigBootstrapUpdate(bindings: {
 }, payload: Record<string, unknown>) {
   if (!payload || typeof payload !== "object") return;
   if ("hotkey" in payload) bindings.config.hotkey = String(payload.hotkey ?? "").trim();
+  if ("redaction" in payload) bindings.config.redaction = copyRedaction(payload.redaction as AppConfig["redaction"]);
   if ("uiLanguage" in payload) {
     const language = normalizeBootstrapUiLanguage(payload.uiLanguage);
     if (language) bindings.config.uiLanguage = language;

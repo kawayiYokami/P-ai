@@ -1,3 +1,4 @@
+import { copyRedaction } from "../../config/types/redaction";
 import { reactive, ref, shallowRef } from "vue";
 import type { TerminalApprovalRequestPayload } from "../../shell/composables/use-terminal-approval";
 import type {
@@ -24,6 +25,7 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
   const viewMode = ref<"chat" | "config">("config");
   const config = reactive<AppConfig>({
     hotkey: "Alt+·",
+    redaction: copyRedaction(),
     uiLanguage: "zh-CN",
     uiFont: "auto",
     codeFont: "auto",

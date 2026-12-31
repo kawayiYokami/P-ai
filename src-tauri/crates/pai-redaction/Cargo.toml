@@ -1,0 +1,16 @@
+[package]
+name = "pai-redaction"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# 标准库没有正则引擎；复用锁内 regex 和语法树检查上下文零宽匹配。
+regex = "=1.13.2"
+regex-syntax = "=0.8.12"
+serde = { version = "=1.0.229", features = ["derive"] }
+# 标准库没有 HMAC，复用 rustls 已锁定的 ring 及系统随机源。
+ring = "=0.17.14"
+
+[dev-dependencies]
+serde_json = "=1.0.154"

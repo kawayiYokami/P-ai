@@ -40,8 +40,9 @@ where
     joined.join("\n")
 }
 
+#[cfg(test)]
 async fn collect_streaming_model_reply_genai<S>(
-    mut stream: S,
+    stream: S,
     on_delta: Option<&tauri::ipc::Channel<AssistantDeltaEvent>>,
     app_state: Option<&AppState>,
     usage_conversation_id: Option<&str>,
@@ -55,6 +56,29 @@ async fn collect_streaming_model_reply_genai<S>(
 where
     S: futures_util::Stream<Item = Result<genai::chat::ChatStreamEvent, genai::Error>> + Unpin,
 {
+    collect_chat_stream_redacted(
+        stream, None, on_delta, app_state, usage_conversation_id, usage_provider_key,
+        usage_model_name, stream_guard, pushed_any,
+    ).await
+}
+
+async fn collect_chat_stream_redacted<S>(
+    mut stream: S,
+    mut redaction: Option<pai_redaction::Session>,
+    on_delta: Option<&tauri::ipc::Channel<AssistantDeltaEvent>>,
+    app_state: Option<&AppState>,
+    usage_conversation_id: Option<&str>,
+    usage_provider_key: Option<&str>,
+    usage_model_name: Option<&str>,
+    stream_guard: Option<&StreamFailureGuard>,
+    // 零 delta 门禁的上报口：只要向 on_delta 推送过任何事件（含空文本块）就置 true。
+    // collect 复用方（provider_calls 的流式入口）把它透给 retry_request_once。
+    pushed_any: &mut bool,
+) -> Result<ModelReply, String>
+where
+    S: futures_util::Stream<Item = Result<genai::chat::ChatStreamEvent, genai::Error>> + Unpin,
+{
+    let mut received_text = false;
     let mut assistant_text = String::new();
     let mut activity_reasoning_text = String::new();
     let mut trusted_input_tokens: Option<u64> = None;
@@ -99,7 +123,14 @@ where
         match chunk {
             Ok(genai::chat::ChatStreamEvent::Start) => {}
             Ok(genai::chat::ChatStreamEvent::Heartbeat) => {}
-            Ok(genai::chat::ChatStreamEvent::Chunk(text)) => {
+            Ok(genai::chat::ChatStreamEvent::Chunk(mut text)) => {
+                received_text |= !text.content.is_empty();
+                if let Some(session) = &mut redaction {
+                    text.content = session.push(&text.content);
+                    if text.content.is_empty() {
+                        continue;
+                    }
+                }
                 assistant_text.push_str(&text.content);
                 if let Some(batcher) = batcher.as_ref() {
                     // 文本块不过滤空内容：只要推过就算推过（零 delta 门禁看推送动作本身）。
@@ -119,14 +150,14 @@ where
             Ok(genai::chat::ChatStreamEvent::ThoughtSignatureChunk(_)) => {}
             Ok(genai::chat::ChatStreamEvent::ToolCallChunk(_)) => {}
             Ok(genai::chat::ChatStreamEvent::End(end)) => {
-                if assistant_text.is_empty() {
+                if !received_text && assistant_text.is_empty() {
                     if let Some(captured_texts) = end
                         .captured_content
                         .as_ref()
                         .map(|content| content.texts())
                         .filter(|texts| !texts.is_empty())
                     {
-                        let joined = join_model_text_blocks(captured_texts);
+                        let joined = restore_chat_text(&redaction, join_model_text_blocks(captured_texts));
                         assistant_text = joined.clone();
                         if let Some(batcher) = batcher.as_ref() {
                             *pushed_any = true;
@@ -186,6 +217,16 @@ where
                     err
                 ));
                 return Err(format!("GenAI 流式收集失败：{:?}", err));
+            }
+        }
+    }
+    if let Some(session) = &mut redaction {
+        let tail = session.finish();
+        if !tail.is_empty() {
+            assistant_text.push_str(&tail);
+            if let Some(batcher) = &batcher {
+                *pushed_any = true;
+                batcher.push(text_delta_event(tail));
             }
         }
     }

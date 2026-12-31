@@ -9,6 +9,7 @@ export type ConfigSearchTab =
   | "catalog"
   | "persona"
   | "subagent"
+  | "redaction"
   | "chatSettings"
   | "userProfile"
   | "notification"
@@ -50,6 +51,7 @@ const CONFIG_SEARCH_SOURCES: ConfigSearchSource[] = [
   { tab: "catalog", titleKey: "config.tabs.catalog", titleFallback: "Store", prefixes: ["config.catalog"] },
   { tab: "persona", titleKey: "config.tabs.persona", titleFallback: "Persona", prefixes: ["config.persona"] },
   { tab: "subagent", titleKey: "config.tabs.subagent", titleFallback: "Subagent", prefixes: ["config.subagent"] },
+  { tab: "redaction", titleKey: "config.tabs.redaction", titleFallback: "Redaction", prefixes: ["config.redaction"] },
   { tab: "chatSettings", titleKey: "config.tabs.chatSettings", titleFallback: "Chat", prefixes: ["config.chatSettings"] },
   { tab: "notification", titleKey: "config.tabs.notification", titleFallback: "Notification", prefixes: ["config.notification"] },
   { tab: "networkAccess", titleKey: "config.tabs.networkAccess", titleFallback: "Network Access", prefixes: ["config.networkAccess"] },

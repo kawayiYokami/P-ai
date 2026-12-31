@@ -300,6 +300,7 @@
 </template>
 
 <script setup lang="ts">
+import { copyRedaction } from "./features/config/types/redaction";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfigView from "./features/config/views/ConfigView.vue";
@@ -374,6 +375,7 @@ const hideWindowHeader = (() => {
 
 const config = reactive<AppConfig>({
   hotkey: "Alt+·",
+  redaction: copyRedaction(),
   uiLanguage: "zh-CN",
   uiFont: "auto",
   codeFont: "auto",

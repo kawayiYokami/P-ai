@@ -1,3 +1,4 @@
+import { copyRedaction } from "../types/redaction";
 import type { ComputedRef } from "vue";
 import type { ApiConfigItem, ApiModelConfigItem, ApiProviderConfigItem, AppConfig, CodexAuthMode, RemoteImChannelConfig, RemoteImPlatform } from "../../../types/app";
 import { normalizeApiRequestFormat } from "../utils/api-request-format";
@@ -316,6 +317,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
     );
     return {
       hotkey: options.config.hotkey,
+      redaction: copyRedaction(options.config.redaction),
       uiLanguage: options.config.uiLanguage,
       uiFont: options.config.uiFont,
       codeFont: options.config.codeFont,
@@ -459,6 +461,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
     const imageProviders = normalizeImageGenerationProviders(options.config.imageProviders);
     return JSON.stringify({
       hotkey: options.config.hotkey,
+      redaction: copyRedaction(options.config.redaction),
       uiLanguage: options.config.uiLanguage,
       uiFont: options.config.uiFont,
       codeFont: options.config.codeFont,

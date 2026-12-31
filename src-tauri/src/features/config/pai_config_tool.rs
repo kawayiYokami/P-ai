@@ -166,6 +166,8 @@ struct McpToolPolicy {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AppConfigProbe {
+    #[serde(default)]
+    redaction: pai_redaction::Config,
     hotkey: String,
     #[serde(default)]
     ui_language: String,
@@ -620,6 +622,7 @@ struct FieldSpec {
 
 const APP_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "hotkey", ty: "string", required: true, desc: "全局呼出热键。" },
+    FieldSpec { name: "redaction", ty: "object", required: false, desc: "聊天文本脱敏：builtins 为启用项，custom 为自定义规则。" },
     FieldSpec { name: "uiLanguage", ty: "string", required: false, desc: "界面语言。" },
     FieldSpec { name: "uiFont", ty: "string", required: false, desc: "界面字体。" },
     FieldSpec { name: "codeFont", ty: "string", required: false, desc: "代码字体。" },
@@ -1181,6 +1184,7 @@ fn validate_provider_probe(path: &Path, probe: &ProviderFileProbe) -> Result<(),
 /// 带自定义 serde 的字段不复刻类型，改按各自真实的序列化形态做轻量校验，
 /// 避免和应用侧的判定漂移成两套。
 fn validate_app_config_probe(probe: &AppConfigProbe) -> Result<(), String> {
+    probe.redaction.compile().map_err(|err| err.to_string())?;
     if let Some(value) = &probe.search_mode {
         // SearchMode 是内部标记枚举，落盘形态是 { "mode": "auto" }，
         // 锁定引擎时额外带 engineId。

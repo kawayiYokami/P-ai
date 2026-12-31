@@ -877,6 +877,65 @@ async fn resolve_request_api_config(
     Ok(next)
 }
 
+/// 仅修改已组装的出站副本。远程回复仍脱敏，但不把反向映射交给收集器。
+fn mask_chat_request(
+    request: &mut genai::chat::ChatRequest,
+    state: Option<&AppState>,
+    conversation_id: Option<&str>,
+    remote_forward: bool,
+) -> Result<Option<pai_redaction::Session>, String> {
+    use genai::chat::ContentPart;
+    let mut session = chat_redaction_session()?;
+    if !session.is_enabled() {
+        return Ok(None);
+    }
+    if let Some(system) = &mut request.system {
+        *system = session.mask(system);
+    }
+    for message in &mut request.messages {
+        for part in message.content.iter_mut() {
+            match part {
+                ContentPart::Text(text) | ContentPart::ReasoningContent(text) => {
+                    *text = session.mask(text);
+                }
+                ContentPart::ToolResponse(result) => result.content = session.mask(&result.content),
+                ContentPart::ToolCall(call) => {
+                    let mut pending = vec![&mut call.fn_arguments];
+                    while let Some(value) = pending.pop() {
+                        match value {
+                            Value::String(text) => *text = session.mask(text),
+                            Value::Array(items) => pending.extend(items),
+                            Value::Object(fields) => pending.extend(fields.values_mut()),
+                            _ => {}
+                        }
+                    }
+                }
+                ContentPart::Binary(_) | ContentPart::ThoughtSignature(_) | ContentPart::Custom(_) => {}
+            }
+        }
+    }
+    if remote_forward {
+        return Ok(None);
+    }
+    if let (Some(state), Some(id)) = (state, conversation_id) {
+        if !get_conversation_remote_im_activation_sources(state, id).is_ok_and(|s| s.is_empty())
+            || !conversation_service_v2().get_conversation_meta(state, id).is_ok_and(|meta| {
+                meta.conversation_kind.trim() != CONVERSATION_KIND_REMOTE_IM_CONTACT
+            })
+        {
+            return Ok(None);
+        }
+    }
+    Ok(Some(session))
+}
+
+fn restore_chat_text(session: &Option<pai_redaction::Session>, text: String) -> String {
+    match session {
+        Some(session) => session.restore(&text),
+        None => text,
+    }
+}
+
 /// 请求层 Ok 重试判定（5 个 genai 入口共用）：只有空回可重试。
 /// 仅思维链不重试——collect 已把 reasoning delta 推给前端，重来一遍会重复。
 fn model_reply_is_empty_retryable(reply: &ModelReply) -> bool {
@@ -949,14 +1008,16 @@ async fn call_model_genai_stream_internal(
                 request_api_key,
                 service_target,
             )?;
+            let redaction = mask_chat_request(&mut request, app_state, usage_conversation_id, false)?;
             let mut stream = client
                 .exec_chat_stream(model_spec, request, Some(&options))
                 .await
                 .map_err(|err| format!("genai openai stream build failed: {err}"))?
                 .stream;
             let usage_provider_key = usage_provider_key_from_api_config(&api_config);
-            collect_streaming_model_reply_genai(
+            collect_chat_stream_redacted(
                 &mut stream,
+                redaction,
                 on_delta,
                 app_state,
                 usage_conversation_id,
@@ -1086,6 +1147,7 @@ async fn call_model_genai_non_stream_with_definitions(
                 request_api_key,
                 service_target,
             )?;
+            let redaction = mask_chat_request(&mut request, app_state, usage_conversation_id, false)?;
             let response = client
                 .exec_chat(model_spec, request, Some(&options))
                 .await
@@ -1103,6 +1165,7 @@ async fn call_model_genai_non_stream_with_definitions(
             }
             let response_texts = response.content.into_texts();
             let assistant_text = join_model_text_blocks(response_texts.iter().map(String::as_str));
+            let assistant_text = restore_chat_text(&redaction, assistant_text);
             let activity_reasoning_text = response.reasoning_content.unwrap_or_default();
             let assistant_provider_meta = genai_response_id_provider_meta(response.response_id.as_deref());
             let trusted_input_tokens = response
@@ -2702,6 +2765,10 @@ mod non_stream_request_retry_mock_tests {
         axum::extract::State(state): axum::extract::State<Arc<RetryMockState>>,
         body: String,
     ) -> impl axum::response::IntoResponse {
+        let request: Value = serde_json::from_str(&body).expect("mock request JSON");
+        let echo = request["messages"][0]["content"].as_str()
+            .filter(|value| value.starts_with("{{API_KEY_"))
+            .unwrap_or("recovered");
         let hit = state.hits.fetch_add(1, Ordering::SeqCst);
         state
             .bodies
@@ -2727,7 +2794,7 @@ mod non_stream_request_retry_mock_tests {
             "model": "mock-model",
             "choices": [{
                 "index": 0,
-                "message": {"role": "assistant", "content": "recovered"},
+                "message": {"role": "assistant", "content": echo},
                 "finish_reason": "stop"
             }],
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
@@ -2774,9 +2841,102 @@ mod non_stream_request_retry_mock_tests {
         }
     }
 
+    static MOCK_CONFIG: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[tokio::test]
+    async fn chat_redaction_default_skips_request() {
+        let _guard = MOCK_CONFIG.lock().await;
+        publish_chat_redaction(&Default::default());
+        let mut request = genai::chat::ChatRequest::default().with_system(SYNTHETIC_KEY.to_string());
+        assert!(mask_chat_request(&mut request, None, None, false).expect("default").is_none());
+        assert_eq!(request.system.as_deref(), Some(SYNTHETIC_KEY));
+    }
+
+    const SYNTHETIC_KEY: &str = "sk-synthetic12345678";
+
+    #[tokio::test]
+    async fn chat_redaction_masks_retry_and_restores_echo() {
+        let _guard = MOCK_CONFIG.lock().await;
+        publish_chat_redaction(&pai_redaction::Config {
+            builtins: vec!["apiKey".into()],
+            ..Default::default()
+        });
+        let state = Arc::new(RetryMockState {
+            hits: AtomicUsize::new(0),
+            bodies: std::sync::Mutex::new(Vec::new()),
+        });
+        let app = axum::Router::new()
+            .route("/v1/chat/completions", axum::routing::post(mock_chat_completions))
+            .with_state(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("local mock");
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let resolved = mock_resolved_api(&format!("http://{addr}/v1/"));
+        let mut prompt = mock_prepared_prompt();
+        prompt.preamble = SYNTHETIC_KEY.into();
+        prompt.latest_user_text = format!("中文{SYNTHETIC_KEY}结尾");
+        let reply = call_model_genai_non_stream(&resolved, "mock-model", prompt, None, None, 2)
+            .await.expect("echo after retry");
+        server.abort();
+        assert_eq!(reply.assistant_text, SYNTHETIC_KEY);
+        let bodies = state.bodies.lock().expect("mock bodies");
+        assert_eq!(bodies.len(), 2);
+        for body in bodies.iter() {
+            assert!(!body.contains(SYNTHETIC_KEY));
+            let req: Value = serde_json::from_str(body).expect("request");
+            let masked = req["messages"][0]["content"].as_str().expect("system");
+            assert!(masked.starts_with("{{API_KEY_"));
+            assert!(body.contains(&format!("中文{masked}结尾")));
+        }
+    }
+
+    #[tokio::test]
+    async fn chat_redaction_stream_and_remote_tool_boundaries() {
+        use genai::chat::{ChatMessage, ChatRequest, ChatStreamEvent, ContentPart, MessageContent, StreamChunk, ToolCall, ToolResponse};
+        let _guard = MOCK_CONFIG.lock().await;
+        publish_chat_redaction(&pai_redaction::Config {
+            builtins: vec!["apiKey".into()],
+            ..Default::default()
+        });
+        let parts = vec![
+            ContentPart::ToolCall(ToolCall {
+                call_id: SYNTHETIC_KEY.into(),
+                fn_name: "example".into(),
+                fn_arguments: serde_json::json!({"args": [SYNTHETIC_KEY, 42]}),
+                thought_signatures: Some(vec![SYNTHETIC_KEY.into()]),
+            }),
+            ContentPart::ToolResponse(ToolResponse::new("id", SYNTHETIC_KEY)),
+        ];
+        let mut request = ChatRequest::from_messages(vec![ChatMessage::assistant(MessageContent::from_parts(parts))])
+            .with_system(SYNTHETIC_KEY.to_string());
+        let mut remote = request.clone();
+        assert!(mask_chat_request(&mut remote, None, None, true).expect("mask remote").is_none());
+        assert_ne!(remote.system.as_deref(), Some(SYNTHETIC_KEY));
+        let session = mask_chat_request(&mut request, None, None, false).expect("mask local");
+        let masked = request.system.as_deref().expect("system");
+        let mut parts = request.messages[0].content.iter();
+        let Some(ContentPart::ToolCall(call)) = parts.next() else { panic!("call missing") };
+        assert_eq!(call.call_id, SYNTHETIC_KEY);
+        assert_eq!(call.thought_signatures.as_ref().expect("signatures")[0], SYNTHETIC_KEY);
+        assert_eq!(call.fn_arguments, serde_json::json!({"args": [masked, 42]}));
+        let Some(ContentPart::ToolResponse(result)) = parts.next() else { panic!("result missing") };
+        assert_eq!(result.content, masked);
+        let incomplete = "{{API_";
+        let chunks = [&masked[..3], &masked[3..], incomplete].map(|chunk| {
+            Ok(ChatStreamEvent::Chunk(StreamChunk { content: chunk.into() }))
+        });
+        let mut pushed = false;
+        let reply = collect_chat_stream_redacted(
+            futures_util::stream::iter(chunks), session, None, None, None, None, None, None, &mut pushed,
+        ).await.expect("split echo");
+        assert_eq!(reply.assistant_text, format!("{SYNTHETIC_KEY}{incomplete}"));
+    }
+
     // 429 后同一请求体重发一次并恢复：请求 2 次、体相同、内容恢复。
     #[tokio::test]
     async fn non_stream_openai_retries_same_body_after_429() {
+        let _guard = MOCK_CONFIG.lock().await;
+        publish_chat_redaction(&Default::default());
         let state = Arc::new(RetryMockState {
             hits: AtomicUsize::new(0),
             bodies: std::sync::Mutex::new(Vec::new()),
@@ -2809,6 +2969,8 @@ mod non_stream_request_retry_mock_tests {
     // 预算只有 1 次时不重发：429 直接上抛，只发 1 次请求。
     #[tokio::test]
     async fn non_stream_openai_sends_once_without_retry_budget() {
+        let _guard = MOCK_CONFIG.lock().await;
+        publish_chat_redaction(&Default::default());
         let state = Arc::new(RetryMockState {
             hits: AtomicUsize::new(0),
             bodies: std::sync::Mutex::new(Vec::new()),

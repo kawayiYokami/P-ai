@@ -1286,6 +1286,8 @@ struct PythonExecutorDetectedConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AppConfig {
+    #[serde(default)]
+    redaction: pai_redaction::Config,
     hotkey: String,
     #[serde(default = "default_ui_language")]
     ui_language: String,
@@ -1380,6 +1382,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         let api_config = ApiConfig::default();
         Self {
+            redaction: Default::default(),
             hotkey: "Alt+·".to_string(),
             ui_language: default_ui_language(),
             ui_font: default_ui_font(),

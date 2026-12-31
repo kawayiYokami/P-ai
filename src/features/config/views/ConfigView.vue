@@ -274,6 +274,14 @@
             @update:record-hotkey="onRecordHotkeyChanged"
           />
 
+          <PaiRedactionTab
+            v-else-if="props.configTab === 'redaction'"
+            :rules="config.redaction"
+            :saving-config="savingConfig"
+            :config-dirty="configDirty"
+            :save-config-action="saveConfigAction"
+          />
+
           <ChatSettingsTab
             v-else-if="props.configTab === 'chatSettings'"
             :config="config"
@@ -454,6 +462,7 @@ import CatalogTab from "./config-tabs/CatalogTab.vue";
 import PersonaTab from "./config-tabs/PersonaTab.vue";
 import SubagentTab from "./config-tabs/SubagentTab.vue";
 // 组件库已从设置页移出，改为 dev 下独立访问 /demo.html（src/features/dev-gallery/）。
+import PaiRedactionTab from "./config-tabs/PaiRedactionTab.vue";
 import ChatSettingsTab from "./config-tabs/ChatSettingsTab.vue";
 import UserProfileTab from "./config-tabs/UserProfileTab.vue";
 import NotificationTab from "./config-tabs/NotificationTab.vue";
@@ -492,6 +501,7 @@ const CONFIG_NAV_GROUPS: ConfigNavGroup[] = [
     titleKey: "config.navGroups.general",
     items: [
       { tab: "chatSettings", icon: "star", labelKey: "config.tabs.chatSettings" },
+      { tab: "redaction", icon: "shield-check", labelKey: "config.tabs.redaction" },
       { tab: "appearance", icon: "palette", labelKey: "config.tabs.appearance" },
       { tab: "hotkey", icon: "keyboard", labelKey: "config.tabs.hotkey" },
       { tab: "notification", icon: "bell", labelKey: "config.tabs.notification" },

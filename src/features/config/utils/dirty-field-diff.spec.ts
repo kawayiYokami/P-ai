@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { collectDirtyFields, DIRTY_DETAIL_MAX_ITEMS, formatDirtyValue, parseDirtySnapshot, shortenDirtyPathForDisplay } from "./dirty-field-diff";
 
+it("脱敏规则整组新增、修改和删除均不回显内容", () => {
+  const config = { redaction: { custom: [{ pattern: "demo-private" }] } };
+  for (const other of [{}, { redaction: { custom: [{ pattern: "demo-other" }] } }]) {
+    for (const diff of [collectDirtyFields(config, other), collectDirtyFields(other, config)]) {
+      expect(diff).toEqual([{ path: "redaction", before: "***", after: "***" }]);
+    }
+  }
+});
+
 describe("collectDirtyFields 基础比对", () => {
   it("只列出不一致的叶子字段，并给出旧值 → 新值", () => {
     const fields = collectDirtyFields(

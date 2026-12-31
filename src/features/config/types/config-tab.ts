@@ -7,6 +7,7 @@ export const CONFIG_TABS = [
   "catalog",
   "persona",
   "subagent",
+  "redaction",
   "chatSettings",
   "userProfile",
   "notification",

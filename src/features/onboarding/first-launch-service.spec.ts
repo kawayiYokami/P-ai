@@ -16,6 +16,7 @@ import { LEGACY_COMPLETED_ONBOARDING_PAGES } from "./onboarding-pages";
 function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     hotkey: "Alt+·",
+    redaction: { builtins: [], custom: [] },
     uiLanguage: "zh-CN",
     uiFont: "auto",
     codeFont: "auto",

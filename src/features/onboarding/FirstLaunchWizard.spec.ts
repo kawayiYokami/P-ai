@@ -27,6 +27,7 @@ vi.mock("../../services/tauri-api", () => ({
 function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     hotkey: "Alt+·",
+    redaction: { builtins: [], custom: [] },
     uiLanguage: "zh-CN",
     uiFont: "auto",
     codeFont: "auto",

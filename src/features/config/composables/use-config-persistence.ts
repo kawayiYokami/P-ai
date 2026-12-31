@@ -1,3 +1,4 @@
+import { copyRedaction } from "../types/redaction";
 import type { ComputedRef, Ref } from "vue";
 import {
   invokeTauri,
@@ -251,6 +252,7 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
 
   function applyLoadedConfig(cfg: AppConfig) {
     options.config.hotkey = cfg.hotkey;
+    options.config.redaction = copyRedaction(cfg.redaction);
     options.config.uiLanguage = options.normalizeLocale(cfg.uiLanguage);
     options.config.uiFont = String((cfg as { uiFont?: unknown }).uiFont ?? "");
     options.config.codeFont = String((cfg as { codeFont?: unknown }).codeFont ?? "");
@@ -518,6 +520,7 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       const saved = saveResult.config;
       const repairs = Array.isArray(saveResult.repairs) ? saveResult.repairs : [];
       options.config.hotkey = saved.hotkey;
+      options.config.redaction = copyRedaction(saved.redaction);
       options.config.uiLanguage = options.normalizeLocale(saved.uiLanguage);
       options.config.uiFont = String((saved as { uiFont?: unknown }).uiFont ?? "");
       options.config.codeFont = String((saved as { codeFont?: unknown }).codeFont ?? "");

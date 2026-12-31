@@ -237,6 +237,8 @@ impl ToolLoopRuntime {
             selected_api: &self.selected_api,
             tool_abort_state: self.app_state.as_ref(),
             usage_conversation_id: self.usage_conversation_id.as_deref(),
+            remote_forward: self.round_send_target.is_some()
+                || delegate_session_is_remote_reply_delegate(&self.chat_session_key),
             chat_session_key: &self.chat_session_key,
             on_delta: &self.on_delta,
             request_max_attempts: self.request_max_attempts,

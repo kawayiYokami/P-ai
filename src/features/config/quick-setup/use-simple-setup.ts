@@ -1,3 +1,4 @@
+import { copyRedaction } from "../types/redaction";
 import { onBeforeUnmount, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { i18n, normalizeLocale } from "../../../i18n";
@@ -70,6 +71,7 @@ export function useSimpleSetup() {
   function defaultConfig(): AppConfig {
     return {
       hotkey: "Alt+·",
+      redaction: copyRedaction(),
       uiLanguage: "zh-CN",
       uiFont: "auto",
       codeFont: "auto",

@@ -9,6 +9,7 @@ struct ToolLoopRequestCtx<'a> {
     selected_api: &'a ApiConfig,
     tool_abort_state: Option<&'a AppState>,
     usage_conversation_id: Option<&'a str>,
+    remote_forward: bool,
     chat_session_key: &'a str,
     on_delta: &'a tauri::ipc::Channel<AssistantDeltaEvent>,
     request_max_attempts: u32,
@@ -102,9 +103,14 @@ async fn request_round_stream(
                     ctx.usage_conversation_id.map(str::to_string),
                 );
                 let round_options = stream_guard.attach(ctx.options.clone());
+                let mut redaction;
+                let mut received_text = false;
                 let mut stream = {
-                    let request =
+                    let mut request =
                         round_request_chat_request(state, shape, ctx.adapter_kind, "genai_tool_loop_stream");
+                    redaction = mask_chat_request(
+                        &mut request, ctx.tool_abort_state, ctx.usage_conversation_id, ctx.remote_forward,
+                    )?;
                     let exec_stream = ctx.client.exec_chat_stream(
                         attempt_model_spec.clone(),
                         request,
@@ -179,7 +185,11 @@ async fn request_round_stream(
                     match chunk {
                         Ok(genai::chat::ChatStreamEvent::Start) => {}
                         Ok(genai::chat::ChatStreamEvent::Heartbeat) => {}
-                        Ok(genai::chat::ChatStreamEvent::Chunk(text)) => {
+                        Ok(genai::chat::ChatStreamEvent::Chunk(mut text)) => {
+                            received_text |= !text.content.is_empty();
+                            if let Some(session) = &mut redaction {
+                                text.content = session.push(&text.content);
+                            }
                             if emit_text_boundary_before_next_chunk && !text.content.is_empty() {
                                 push_text_delta_event(&batcher, "\n");
                                 emit_text_boundary_before_next_chunk = false;
@@ -219,14 +229,14 @@ async fn request_round_stream(
                                     usage,
                                 );
                             }
-                            if turn_text.is_empty() {
+                            if !received_text && turn_text.is_empty() {
                                 if let Some(captured_texts) = end
                                     .captured_content
                                     .as_ref()
                                     .map(|content| content.texts())
                                     .filter(|texts| !texts.is_empty())
                                 {
-                                    let joined = join_model_text_blocks(captured_texts);
+                                    let joined = restore_chat_text(&redaction, join_model_text_blocks(captured_texts));
                                     turn_text = joined.clone();
                                     if emit_text_boundary_before_next_chunk && !joined.is_empty() {
                                         push_text_delta_event(&batcher, "\n");
@@ -274,6 +284,17 @@ async fn request_round_stream(
                                 tool_loop_round_pushed_any(&turn_text, reasoning_delta_emitted);
                             return Err(format!("GenAI 流式处理失败：{err}"));
                         }
+                    }
+                }
+                if let Some(session) = &mut redaction {
+                    let tail = session.finish();
+                    if !tail.is_empty() {
+                        if emit_text_boundary_before_next_chunk {
+                            push_text_delta_event(&batcher, "
+");
+                        }
+                        push_text_delta_event(&batcher, &tail);
+                        turn_text.push_str(&tail);
                     }
                 }
                 batcher.flush();
@@ -596,7 +617,10 @@ async fn request_round_non_stream(
             request_api_key,
             service_target,
         )?;
-        let request = round_request_chat_request(state, shape, ctx.adapter_kind, "genai_tool_loop_non_stream");
+        let mut request = round_request_chat_request(state, shape, ctx.adapter_kind, "genai_tool_loop_non_stream");
+        let redaction = mask_chat_request(
+            &mut request, ctx.tool_abort_state, ctx.usage_conversation_id, ctx.remote_forward,
+        )?;
         let options = build_provider_genai_chat_options(
             &api_config,
             ctx.adapter_kind,
@@ -608,7 +632,7 @@ async fn request_round_non_stream(
             .exec_chat(model_spec, request, Some(&options))
             .await
             .map_err(|err| format!("GenAI 非流式请求失败：{err}"))?;
-        let turn_text = join_model_text_blocks(response.content.texts());
+        let turn_text = restore_chat_text(&redaction, join_model_text_blocks(response.content.texts()));
         let turn_reasoning = response.reasoning_content.unwrap_or_default();
         let turn_tool_calls = response
             .content

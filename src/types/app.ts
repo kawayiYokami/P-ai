@@ -388,6 +388,7 @@ export type SearchEngineConfigItem = {
 export type SearchMode = { mode: "auto" } | { mode: "fixed"; engineId: string };
 
 export type AppConfig = {
+  redaction: import("../features/config/types/redaction").RedactionConfig;
   hotkey: string;
   uiLanguage: "zh-CN" | "en-US" | "zh-TW";
   uiFont: string;
