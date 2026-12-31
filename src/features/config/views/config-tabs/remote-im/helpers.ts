@@ -110,7 +110,7 @@ export function createQqSceneSettings(): QqSceneSettings {
       ...base(), replyMode: "delegate", activationMode: "mention", activationKeywords: [], responseStrategy: "smart_judge",
       behavior: cloneChannelBehaviorSettings(), allowSendFiles: true, toolAccess: "read",
     },
-    guild: { ...base(), replyMode: "delegate", toolAccess: "read" },
+    guild: { contacts: {} },
   };
 }
 

@@ -497,14 +497,12 @@ fn qq_official_guild_boards_url(
 
 /// 只读请求某 guild 的子频道列表（带显式超时上限）。
 async fn qq_official_request_guild_boards(
-    credentials: &QqOfficialCredentials,
+    client: &reqwest::Client,
+    base: &str,
     access_token: &str,
     guild_id: &str,
 ) -> Result<Vec<QqOfficialGuildBoard>, QqOfficialCommandError> {
-    let client = qq_official_build_http_client(credentials).map_err(|detail| {
-        QqOfficialCommandError::Internal { detail }
-    })?;
-    let url = qq_official_guild_boards_url(credentials.api_base_url(), guild_id)?;
+    let url = qq_official_guild_boards_url(base, guild_id)?;
     let response = client
         .get(url)
         .header(
@@ -640,7 +638,9 @@ async fn qq_official_list_guild_boards_core(
             status: None,
             detail,
         })?;
-    qq_official_request_guild_boards(&credentials, &access_token, &guild_id).await
+    let client = qq_official_build_http_client(&credentials)
+        .map_err(|detail| QqOfficialCommandError::Internal { detail })?;
+    qq_official_request_guild_boards(&client, credentials.api_base_url(), &access_token, &guild_id).await
 }
 
 /// 当前渠道的实际场景能力（频道订阅档 + 是否观察到普通群消息），只读。

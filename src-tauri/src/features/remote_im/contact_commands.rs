@@ -2329,6 +2329,14 @@ async fn remote_im_enqueue_message_direct(
     input: RemoteImEnqueueInput,
     state: &AppState,
 ) -> Result<RemoteImEnqueueResult, String> {
+    remote_im_enqueue_with_guild_delegate(input, state, qq_spawn_reply_delegate).await
+}
+
+async fn remote_im_enqueue_with_guild_delegate(
+    input: RemoteImEnqueueInput,
+    state: &AppState,
+    start_delegate: impl FnOnce(&AppState, ChatPendingEvent, RemoteImActivationSource, String) + Send,
+) -> Result<RemoteImEnqueueResult, String> {
     let validated = match state_read_config_cached(state) {
         Ok(config) => validate_enqueue_input(&input, &config)?,
         Err(err) => {
@@ -2725,7 +2733,7 @@ async fn remote_im_enqueue_message_direct(
     }
     runtime_log_info(format!(
         "[远程IM] 完成 任务=入站交接 类型={} 渠道={} 联系人={} 发送人={} 内容={}",
-        if guild_inbound { "频道按板块排队" } else { "私聊直接投递" },
+        if guild_inbound { "频道独立委托" } else { "私聊直接投递" },
         channel_label,
         remote_im_contact_log_label(&contact_for_log),
         sender_label,
@@ -2739,9 +2747,8 @@ async fn remote_im_enqueue_message_direct(
         session_info,
         sender_info,
     );
-    let event = if guild_inbound {
+    if guild_inbound {
         let app = state.clone();
-        let mode = qq_reply_mode(&channel, &contact_for_log);
         // 绑定复验与持久化去重访问 SQLite，不能阻塞网关线程。
         let (event, claim) = tokio::task::spawn_blocking(move || {
             let claim = qq_claim_reply_event(&app, &event)?;
@@ -2753,14 +2760,9 @@ async fn remote_im_enqueue_message_direct(
         qq_store_claimed_guild_history(state, &event, &source, || {
             qq_append_guild_history(state, &contact_for_log, &event.messages[0])
         }).await?;
-        if mode == QqReplyMode::Delegate {
-            qq_spawn_reply_delegate(state, event, source, task_id);
-            return Ok(RemoteImEnqueueResult { event_id, conversation_id, activate_assistant: false, contact_id });
-        }
-        event
-    } else {
-        event
-    };
+        start_delegate(state, event, source, task_id);
+        return Ok(RemoteImEnqueueResult { event_id, conversation_id, activate_assistant: false, contact_id });
+    }
     let ingress = ingress_chat_event(state, event)?;
     remote_im_append_contact_log(
         &contact_for_log,

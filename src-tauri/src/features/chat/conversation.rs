@@ -360,7 +360,7 @@ pub(crate) fn browser_instance_key_for_conversation(
     let meta = conversation_service_v2()
         .get_conversation_meta(state, conversation_id)
         .ok()?;
-    if meta.conversation_kind.trim() == CONVERSATION_KIND_CHAT {
+    if meta.conversation_kind.trim() == CONVERSATION_KIND_CHAT || qq_is_local_guild_turn(state, conversation_id) {
         return Some(conversation_id.to_string());
     }
     let leader = meta

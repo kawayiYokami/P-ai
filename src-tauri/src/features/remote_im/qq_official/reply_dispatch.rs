@@ -1,6 +1,6 @@
 fn qq_reply_mode(channel: &RemoteImChannelConfig, contact: &RemoteImContact) -> QqReplyMode {
     let default = match contact.remote_contact_type.as_str() {
-        "guild" => channel.qq_scenes.guild.reply_mode,
+        "guild" => return QqReplyMode::Delegate,
         "group" => channel.qq_scenes.group.reply_mode,
         _ => return QqReplyMode::Direct,
     };

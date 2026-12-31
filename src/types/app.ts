@@ -488,7 +488,7 @@ export type QqGroupSettings = QqSceneBase & {
   allowSendFiles: boolean;
   toolAccess: QqToolAccess;
 };
-export type QqGuildSettings = QqSceneBase & { replyMode: QqReplyMode; toolAccess: QqToolAccess };
+export type QqGuildSettings = Pick<QqSceneBase, "contacts">;
 export type QqSceneSettings = {
   private: QqPrivateSettings;
   group: QqGroupSettings;

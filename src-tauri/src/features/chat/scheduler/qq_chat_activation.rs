@@ -408,7 +408,7 @@ mod qq_chat_activation_tests {
         );
         assert_eq!(finish_conversation_round(&state, ID, &second), Ok(true));
         assert!(!qq_is_local_guild_turn(&state, ID));
-        config.remote_im_channels[0].qq_scenes.guild.enabled = false;
+        config.remote_im_channels[0].qq_scenes.guild.contacts.get_mut("record").expect("频道").enabled = Some(false);
         state_write_config_cached(&state, &config).expect("停用频道");
         assert!(qq_check_activation(&state, ID, &[event], &[]).is_err());
     }

@@ -88,7 +88,7 @@
             </button>
             <select v-if="detailTab === 'contacts'" v-model="qqDefaults" class="select select-sm w-auto" data-qq="defaults" :aria-label="t('config.remoteIm.qq.defaults')">
               <option :value="null">{{ t('config.remoteIm.qq.defaults') }}</option>
-              <option v-for="key in qqSceneKeys" :key="key" :value="key">{{ t(`config.remoteIm.qq.${key}Defaults`) }}</option>
+              <option v-for="key in qqDefaultKeys" :key="key" :value="key">{{ t(`config.remoteIm.qq.${key}Defaults`) }}</option>
             </select>
             <div v-if="detailTab === 'contacts' ? qqHasDrafts : channelDirty" class="ml-auto flex flex-wrap items-center gap-2">
               <button v-if="detailTab === 'contacts'" type="button" class="btn btn-md btn-ghost" data-qq="reset"
@@ -411,16 +411,19 @@
               :groups="currentChannelGroups" :personas="personas" :avatars="personaAvatarUrlMap" :capabilities="qqCapabilities"
               :name="contactDisplayName" v-model:clipboard="qqClipboard">
             <template #workspace="{ item }">
-              <details v-if="contactDraft && item.id === selectedContactId" class="min-w-0">
-                <summary class="cursor-pointer text-sm font-medium">{{ t('config.remoteIm.preferredModel') }} / {{ t('config.remoteIm.workspace') }}</summary>
-                <div class="grid min-w-0 gap-2 py-2">
+              <template v-if="contactDraft && item.id === selectedContactId">
+                <div class="grid min-w-0 gap-2">
+                  <h4 class="text-sm font-medium">{{ t('config.remoteIm.preferredModel') }}</h4>
                   <ApiConfigPicker size="sm" :model-value="contactConversationModel.preferredApiConfigId" :api-providers="config.apiProviders" capability="all"
                     :placeholder="t('config.remoteIm.preferredModelUnset')" @update:model-value="onContactConversationModelChange" />
+                </div>
+                <div class="grid min-w-0 gap-2">
+                  <h4 class="text-sm font-medium">{{ t('config.remoteIm.workspace') }}</h4>
                   <WorkspaceConfigCard :main-path="contactMainPath" :secondary-paths="contactSecondaryPaths" :access="contactUnifiedAccess"
                     :access-options="REMOTE_WORKSPACE_ACCESS_OPTIONS" :available-workspaces="contactAvailableWorkspaces" :show-git-features="false"
                     @update:main-path="onContactMainPathUpdate" @update:access="onContactAccessUpdate" @add-secondary="onContactAddSecondary" @remove-secondary="onContactRemoveSecondary" />
                 </div>
-              </details>
+              </template>
             </template>
                     </PaiQqScene>
                   </template>
@@ -2219,7 +2222,8 @@ const legacyTabs = useDetailTabs({
 });
 
 const isQq = computed(() => selectedChannel.value?.platform === "qq_official");
-const qqDefaults = ref<QqScene | null>(null);
+const qqDefaultKeys = ["private", "group"] as const;
+const qqDefaults = ref<(typeof qqDefaultKeys)[number] | null>(null);
 const qqBatchGroup = ref<string | null>(null);
 const { draft: qqDraft, saved: qqSaved, clipboard: qqClipboard, busy: qqBusy,
   dirty: qqDirty, reset: resetQqDrafts, save: persistQqScenes } = useQqSceneDrafts(selectedChannel, () => props.saveConfigAction());

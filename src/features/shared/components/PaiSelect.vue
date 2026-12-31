@@ -43,7 +43,7 @@
             class="menu w-full p-1"
             :class="[menuSizeClass, iconOnlyMode ? 'menu-horizontal' : '']"
           >
-            <li v-for="option in normalizedOptions" :key="option.key">
+            <li v-for="option in normalizedOptions" :key="option.key" :class="{ 'cursor-not-allowed': option.disabled }">
               <SelectItem
                 :value="option.internalValue"
                 :disabled="option.disabled"
@@ -52,10 +52,12 @@
               >
                 <button
                   type="button"
+                  :disabled="option.disabled"
                   :aria-label="iconOnlyMode ? option.label : undefined"
                   :title="iconOnlyMode ? option.label : undefined"
                   :class="[
-                    isSelected(option) ? 'menu-active' : 'data-[highlighted]:bg-base-200',
+                    option.disabled ? 'pointer-events-none text-base-content/50!' :
+                      isSelected(option) ? 'menu-active' : 'data-[highlighted]:bg-base-200',
                     iconOnlyMode ? 'min-h-10 content-center justify-center px-3' : '',
                   ]"
                 >

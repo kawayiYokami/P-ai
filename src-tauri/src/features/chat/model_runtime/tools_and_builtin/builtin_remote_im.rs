@@ -30,6 +30,8 @@ fn remote_im_contact_file_tool_enabled(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct QqQueryArgs {
+    #[serde(rename = "boardId")]
+    board_id: Option<String>,
     action: String,
     method: Option<String>,
     path: Option<String>,
@@ -47,16 +49,20 @@ macro_rules! qq_query_tool {
         }
         impl RuntimeToolMetadata for $ty {
             fn provider_tool_definition(&self) -> ProviderToolDefinition {
-                ProviderToolDefinition::new($name, $description, serde_json::json!({
+                let mut schema = serde_json::json!({
                     "type":"object", "additionalProperties":false,
                     "properties":{"action":{"type":"string", "enum":["api", $($action),+]},
                         "method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE"]},
                         "path":{"type":"string","description":"api 必填，相对路径，不含目标 ID 前缀、域名或 ? 参数"},
                         "query":{"type":"object","description":"URL 查询参数，如分页 after、limit"},
-                        "body":{"type":"object","description":"写操作的 JSON 请求体。所有写操作须本机确认，拒绝后勿重试。"}
+                        "body":{"type":"object","description":"写操作的 JSON 请求体。仅限本机频道对话。"}
                     },
                     "required":["action"]
-                }))
+                });
+                if $name == "qq_channel" {
+                    schema["properties"]["boardId"] = serde_json::json!({"type":"string","description":"本机操作板块必填，取自 get_guild_channel_list 的 id，不拼进 path。"});
+                }
+                ProviderToolDefinition::new($name, $description, schema)
             }
         }
         impl RuntimeValueTool for $ty {
@@ -77,7 +83,7 @@ qq_query_tool!(BuiltinQqGroupTool, "qq_group",
     "只查询本轮 QQ 群，不代发消息。api 使用机器人 OpenAPI，例如 GET members/{member_openid}，公告用 announces；相对当前群根路径。快捷查询：info 群资料、bot_state 机器人权限、announces 群公告、members 首批成员。部分接口需平台授权，拒绝时不要重试。",
     ["info", "bot_state", "announces", "members"]);
 qq_query_tool!(BuiltinQqChannelTool, "qq_channel",
-    "查询当前 QQ 频道用 get_guild_info。远程 @ 可用 channel、api GET channel/threads 或 channel/schedules 查询本轮板块。本机可查 get_guild_channel_list、get_guild_member_list、roles；获管理授权可用 api 管理身份组、成员和禁言，例如 POST guild/roles。每次修改需本机确认，拒绝后停止。不能代发消息。",
+    "本机管理当前 QQ 频道。get_guild_info 查频道，get_guild_member_list 查成员，roles 查身份组。先用 get_guild_channel_list 取板块 id，作为 boardId 单独传入。channel 查板块。api 路径：GET channel/threads 或 channel/threads/{帖子ID}、channel/schedules；PUT channel/threads 发帖（title、content、format），POST channel/threads/{帖子ID}/comment 回帖（thread_author、content），DELETE channel/threads/{帖子ID} 删帖，POST channel/messages 发文字（content）。频道管理无需 boardId，使用 guild/roles、guild/members/{用户ID}、guild/mute 等。仅按本机用户指令写入。",
     ["channel", "get_guild_info", "get_guild_channel_list", "get_guild_member_list", "roles"]);
 
 /// 远程只展示能直接执行的查询，不复用含管理动作和写入参数的本机定义。
@@ -151,8 +157,8 @@ fn qq_authorized_path(
     let method = args.method.as_deref().unwrap_or("GET");
     let write = method != "GET";
     let local = source.is_none() && contact.remote_contact_type == "guild";
-    if write && (!local || qq_contact_tool_access(channel, contact) != QqToolAccess::Manage) {
-        return Err("仅允许在已授权管理的本机频道对话中修改 QQ 数据".into());
+    if write && !local {
+        return Err("只有本机频道对话可以修改 QQ 数据".into());
     }
     let relative = match (name, args.action.as_str()) {
         (_, "api") => args.path.as_deref().ok_or("api 缺少 path")?,
@@ -167,6 +173,10 @@ fn qq_authorized_path(
     };
     // 不转发任意路径、嵌套对象或目标参数，避免代发、代选板块或跨群。
     let segments = relative.split('/').collect::<Vec<_>>();
+    let board_path = segments.first() == Some(&"channel");
+    if args.board_id.is_some() && !(local && board_path) {
+        return Err("只有本机板块操作可以指定 boardId".into());
+    }
     let allowed_body: &[&str] = match (name, method, segments.as_slice()) {
         ("qq_group", "GET", ["info" | "announces" | "members" | "bot_state"] | ["members", _]) => {
             &[]
@@ -184,6 +194,13 @@ fn qq_authorized_path(
             "GET",
             ["guild", "channels" | "members" | "roles"] | ["guild", "members", _],
         ) if local => &[],
+        ("qq_channel", "PUT", ["channel", "threads"]) => &["title", "content", "format"],
+        ("qq_channel", "DELETE", ["channel", "threads", _]) => &[],
+        ("qq_channel", "POST", ["channel", "threads", _, "comment"]) => {
+            &["thread_author", "content", "thread_create_time", "image"]
+        }
+        ("qq_channel", "POST", ["channel", "messages"]) => &["content"],
+        ("qq_channel", "GET" | "DELETE", ["channel", "messages", _]) if local => &[],
         ("qq_channel", "POST", ["guild", "roles"])
         | ("qq_channel", "PATCH", ["guild", "roles", _]) => &["name", "color", "hoist"],
         ("qq_channel", "DELETE", ["guild", "roles", _]) => &[],
@@ -219,11 +236,13 @@ fn qq_authorized_path(
         }
     }
     let id = qq_query_id(&contact.remote_contact_id)?;
-    let board = if segments.first() == Some(&"channel") {
+    let board = if local && board_path {
+        qq_query_id(args.board_id.as_deref().ok_or("先用 get_guild_channel_list 选取板块，再单独传 boardId")?)?
+    } else if board_path {
         let board = source
             .as_ref()
             .and_then(|s| s.qq_board_id.as_deref())
-            .ok_or("本机没有来源板块，请用 guild 查询频道")?;
+            .ok_or("缺少本轮来源板块")?;
         if !qq_board_allowed(channel, contact, board) {
             return Err("本轮来源板块已停止接管".into());
         }
@@ -232,6 +251,11 @@ fn qq_authorized_path(
         id
     };
     qq_api_path(name, board, Some(id), relative)
+}
+
+fn qq_require_guild_board(boards: &[QqOfficialGuildBoard], id: &str) -> Result<(), String> {
+    if boards.iter().any(|board| board.id == id) { return Ok(()); }
+    Err("该板块不在当前频道可见列表中，请重新查询 get_guild_channel_list".into())
 }
 
 async fn qq_bound_query(
@@ -250,47 +274,8 @@ async fn qq_bound_query(
             .or_insert(Value::from(30));
     }
     let path = qq_authorized_path(&target, name, &args)?;
-    let method = reqwest::Method::from_bytes(args.method.as_deref().unwrap_or("GET").as_bytes())
-        .map_err(|_| "不支持的 QQ 请求方法")?;
-    if method != reqwest::Method::GET {
-        let app = state
-            .app_handle
-            .lock()
-            .ok()
-            .and_then(|h| h.clone())
-            .ok_or("无法在本机确认，未执行 QQ 操作")?;
-        let detail = format!(
-            "允许机器人执行这一次 QQ 写操作吗？
-渠道：{}
-{method} {path}
-正文：{}",
-            target.channel.id,
-            serde_json::json!(&args.body)
-        );
-        if detail.chars().count() > 1500 {
-            return Err("请求过长，无法完整显示确认内容，未执行".into());
-        }
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        app.dialog()
-            .message(detail)
-            .title("确认 QQ 操作")
-            .kind(MessageDialogKind::Warning)
-            .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
-            .show(move |allowed| {
-                let _ = tx.send(allowed);
-            });
-        if !matches!(rx.await, Ok(true)) {
-            return Err("本机未批准，未执行 QQ 操作".into());
-        }
-    }
     let token = qq_official_manager().access_token(&target.channel).await?;
-    // 弹窗和取令牌均可能跨过暂停、撤权或新一轮调度，发请求前重新核对。
-    let latest = qq_load_query_target(state, session, turn).await?;
-    target.check_same_qq_turn(&latest)?;
-    if qq_authorized_path(&latest, name, &args)? != path {
-        return Err("QQ 操作目标已变更".into());
-    }
-    let credentials = QqOfficialCredentials::from_value(&latest.channel.credentials);
+    let credentials = QqOfficialCredentials::from_value(&target.channel.credentials);
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_millis(
@@ -298,21 +283,55 @@ async fn qq_bound_query(
         ))
         .build()
         .map_err(|e| e.to_string())?;
-    let mut request = client.request(method, format!("{}{path}", credentials.api_base_url()));
-    if let Some(query) = &args.query {
-        request = request.query(query);
+    let endpoint = QqBoundEndpoint { client: &client, base: credentials.api_base_url(), token: &token };
+    endpoint.execute(&target, name, &args, &path, qq_load_query_target(state, session, turn)).await
+}
+
+struct QqBoundEndpoint<'a> {
+    client: &'a reqwest::Client,
+    base: &'a str,
+    token: &'a str,
+}
+
+impl QqBoundEndpoint<'_> {
+    async fn execute(
+        &self,
+        target: &RemoteImToolTarget,
+        name: &str,
+        args: &QqQueryArgs,
+        path: &str,
+        reload: impl std::future::Future<Output = Result<RemoteImToolTarget, String>>,
+    ) -> Result<Value, String> {
+        if let Some(board) = args.board_id.as_deref() {
+            let boards = qq_official_request_guild_boards(self.client, self.base, self.token, &target.contact.remote_contact_id)
+                .await.map_err(|err| err.message())?;
+            qq_require_guild_board(&boards, board)?;
+        }
+        // 取令牌和校验归属期间可能撤权或切换轮次，发请求前重新核对。
+        let latest = reload.await?;
+        target.check_same_qq_turn(&latest)?;
+        if qq_authorized_path(&latest, name, args)? != path {
+            return Err("QQ 操作目标已变更".into());
+        }
+        let method = reqwest::Method::from_bytes(args.method.as_deref().unwrap_or("GET").as_bytes())
+            .map_err(|_| "不支持的 QQ 请求方法")?;
+        let token = self.token;
+        let mut request = self.client.request(method, format!("{}{path}", self.base));
+        if let Some(query) = &args.query {
+            request = request.query(query);
+        }
+        if let Some(body) = &args.body {
+            request = request.json(body);
+        }
+        let response = request
+            .header(reqwest::header::AUTHORIZATION, format!("QQBot {token}"))
+            .send()
+            .await
+            .map_err(|e| format!("QQ 请求未得到确认：{}", e.without_url()))?;
+        let status = response.status();
+        let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+        qq_api_response(status, &bytes)
     }
-    if let Some(body) = &args.body {
-        request = request.json(body);
-    }
-    let response = request
-        .header(reqwest::header::AUTHORIZATION, format!("QQBot {token}"))
-        .send()
-        .await
-        .map_err(|e| format!("QQ 请求未得到确认：{}", e.without_url()))?;
-    let status = response.status();
-    let bytes = response.bytes().await.map_err(|e| e.to_string())?;
-    qq_api_response(status, &bytes)
 }
 
 #[cfg(test)]

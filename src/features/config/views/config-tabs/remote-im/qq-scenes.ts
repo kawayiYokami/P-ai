@@ -30,10 +30,31 @@ export function effectiveAccess(limit: QqToolAccess, requested?: QqToolAccess): 
   return limit === "manage" && requested === "manage" ? "manage" : "read";
 }
 
+/** 每类场景的联系人覆盖项允许携带的字段；旧版界面写进频道的 replyMode / toolAccess 会在改动时被清掉。 */
+function qqOverrideFields(scene: QqScene): (keyof QqContactOverride)[] {
+  const fields: (keyof QqContactOverride)[] = ["agentId", "responseGuidance", "enabled"];
+  if (scene === "guild") return [...fields, "boardIds", "everyThreadBoardIds"];
+  if (scene === "group") return [...fields, "replyMode", "toolAccess", "activationMode", "activationKeywords", "responseStrategy", "allowSendFiles"];
+  return [...fields, "allowSendFiles"];
+}
+
+export function keepQqOverrideFields(scene: QqScene, override: QqContactOverride): QqContactOverride {
+  const allowed = qqOverrideFields(scene);
+  const next: QqContactOverride = {};
+  for (const key of Object.keys(override) as (keyof QqContactOverride)[]) {
+    if (allowed.includes(key) && override[key] !== undefined) (next as Record<string, unknown>)[key] = override[key];
+  }
+  return next;
+}
+
+export function patchQqContactOverride(settings: QqSceneSettings, scene: QqScene, id: string, values: QqContactOverride) {
+  settings[scene].contacts[id] = keepQqOverrideFields(scene, { ...settings[scene].contacts[id], ...values });
+}
+
 /** Only copy preferences. No grant, board, binding or workspace can travel with a template. */
 export function copyQqPreferences(scene: QqScene, source: RemoteImContact, settings: QqContactOverride): QqClipboard {
   const patch: QqContactOverride = { agentId: settings.agentId || "", responseGuidance: settings.responseGuidance };
-  if (scene !== "private") patch.replyMode = settings.replyMode;
+  if (scene === "group") patch.replyMode = settings.replyMode;
   if (scene === "group") {
     patch.activationMode = settings.activationMode;
     patch.activationKeywords = settings.activationKeywords?.slice();
@@ -53,12 +74,12 @@ export function applyQqBatch(channelId: string, scene: QqScene, contacts: Remote
   const eligible = new Set(contacts.filter((item) => belongsToScene(item, channelId, scene)).map((item) => item.id));
   if (!ids.length || ids.some((id) => !eligible.has(id))) return false;
   const fields: (keyof QqContactOverride)[] = ["agentId", "responseGuidance", "enabled"];
-  if (scene !== "private") fields.push("replyMode");
+  if (scene === "group") fields.push("replyMode");
   if (scene === "group") fields.push("activationMode", "activationKeywords", "responseStrategy");
   if (scene !== "guild") fields.push("allowSendFiles");
   if (Object.keys(patch).some((key) => !fields.some((field) => field === key))) return false;
   const records = settings[scene].contacts;
-  for (const id of ids) records[id] = clone({ ...records[id], ...patch });
+  for (const id of ids) records[id] = clone(keepQqOverrideFields(scene, { ...records[id], ...patch }));
   return true;
 }
 

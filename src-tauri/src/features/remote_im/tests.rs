@@ -1389,7 +1389,6 @@
         let mut channel = remote_im_test_channel("channel-a", Default::default());
         channel.platform = RemoteImPlatform::QqOfficial;
         channel.credentials = serde_json::json!({"mockSend": true});
-        channel.qq_scenes.guild.tool_access = QqToolAccess::Manage;
         channel.qq_scenes.group.tool_access = QqToolAccess::Manage;
         let contacts = match kind {
             "private" => &mut channel.qq_scenes.private.contacts,
@@ -1587,7 +1586,7 @@
         activate(vec![source.clone(), next]);
         assert!(discoverable_runtime_tools_for_session(&state, session).is_empty());
         activate(vec![source]);
-        channel.qq_scenes.guild.tool_access = QqToolAccess::Off;
+        channel.qq_scenes.guild.contacts.get_mut("qq-record").expect("频道").enabled = Some(false);
         state_write_config_cached(&state, &AppConfig {
             remote_im_channels: vec![channel],
             ..Default::default()
@@ -1617,6 +1616,7 @@
         let local = tools().expect("本机对话");
         let policy = runtime_tool_policy_from_session(Some(&state), session, true);
         assert!(!policy.remote_qq_guild);
+        assert!(policy.local_conversation);
         assert_eq!(policy.qq_tool, Some("qq_channel"));
         assert!(policy.tool_unavailable_reason("get_tool").is_none());
         assert!(resolve().is_none());
@@ -1632,31 +1632,57 @@
             route(&local, write.clone()).expect("本机管理"),
             "/guilds/remote-a/roles"
         );
-        let mut read_only = tools().expect("本机读权限");
-        read_only.channel.qq_scenes.guild.tool_access = QqToolAccess::Read;
-        assert!(route(&read_only, write.clone()).is_err());
-        assert!(route(&read_only, serde_json::json!({"action":"get_guild_info"})).is_ok());
-        assert!(route(
-            &read_only,
-            serde_json::json!({"action":"api", "path":"guild"})
-        )
-        .is_ok());
-        read_only.channel.qq_scenes.guild.tool_access = QqToolAccess::Off;
-        assert!(route(&read_only, serde_json::json!({"action":"get_guild_info"})).is_err());
-        assert!(route(
-            &read_only,
-            serde_json::json!({"action":"api", "path":"guild"})
-        )
-        .is_err());
+        let boards = qq_official_parse_guild_boards(&serde_json::json!([{"id":"42","type":10007}])).expect("列表");
+        assert!(qq_require_guild_board(&boards, "42").is_ok());
+        assert!(qq_require_guild_board(&boards, "other").is_err());
+        for (method, path) in [("GET", "threads"), ("GET", "threads/t1"), ("PUT", "threads"),
+            ("POST", "threads/t1/comment"), ("DELETE", "threads/t1"), ("POST", "messages")] {
+            let args = serde_json::json!({"action":"api","boardId":"42","method":method,"path":format!("channel/{path}")});
+            assert_eq!(route(&local, args).expect("本机指定板块"), format!("/channels/42/{path}"));
+        }
+        assert_eq!(route(&local, serde_json::json!({"action":"channel","boardId":"42"})).expect("板块"), "/channels/42");
+        let server = httpmock::MockServer::start_async().await;
+        let list = server.mock_async(|when, then| {
+            when.method(httpmock::Method::GET).path("/guilds/remote-a/channels");
+            then.json_body(serde_json::json!([{"id":"42", "type":10007}]));
+        }).await;
+        let posts = server.mock_async(|when, then| {
+            when.method(httpmock::Method::GET).path("/channels/42/threads").header("authorization", "QQBot test");
+            then.json_body(serde_json::json!({"threads":[{"thread_info":{"title":"板块内帖子"}}]}));
+        }).await;
+        let foreign = server.mock_async(|when, then| {
+            when.path("/channels/999/threads");
+            then.status(200);
+        }).await;
+        let client = reqwest::Client::new();
+        let base = server.base_url();
+        let endpoint = QqBoundEndpoint { client: &client, base: &base, token: "test" };
+        for board in ["42", "999"] {
+            let args = qq_test_args(serde_json::json!({"action":"api", "path":"channel/threads", "boardId":board}));
+            let path = qq_authorized_path(&local, "qq_channel", &args).expect("板块路径");
+            let result = endpoint.execute(&local, "qq_channel", &args, &path, std::future::ready(tools())).await;
+            if board == "42" {
+                assert_eq!(result.expect("读取帖子")["threads"][0]["thread_info"]["title"], "板块内帖子");
+            } else {
+                assert!(result.expect_err("拒绝外部板块").contains("当前频道可见列表"));
+            }
+        }
+        list.assert_calls_async(2).await;
+        posts.assert_calls_async(1).await;
+        foreign.assert_calls_async(0).await;
+        let mut disabled = tools().expect("本机轮次");
+        disabled.channel.qq_scenes.guild.contacts.get_mut("qq-record").expect("频道").enabled = Some(false);
+        assert!(route(&disabled, write.clone()).is_err());
+        assert!(route(&disabled, serde_json::json!({"action":"get_guild_info"})).is_err());
         assert!(builtin_tool_requires_execution_reauthorization(
             "qq_channel"
         ));
         assert!(builtin_tool_requires_execution_reauthorization("qq_group"));
         let local_turn = RemoteImToolTurn::current(&state, "qq-turn").expect("读取本机轮次");
-        let denied = qq_bound_query(&state, session, &local_turn, "qq_channel", qq_test_args(write.clone()))
+        let credential_error = qq_bound_query(&state, session, &local_turn, "qq_channel", qq_test_args(write.clone()))
             .await
-            .expect_err("无本机确认窗口");
-        assert!(denied.contains("本机确认"));
+            .expect_err("已授权的本机管理应直接进入凭据校验，合成渠道没有凭据");
+        assert!(credential_error.contains("appId/appSecret"), "{credential_error}");
         for req in [
             serde_json::json!({"action":"channel"}),
             serde_json::json!({"action":"api","path":"channel"}),
@@ -1681,6 +1707,9 @@
             serde_json::json!({"action":"get_guild_channel_list"}),
             serde_json::json!({"action":"api","path":"guild/channels"}),
             serde_json::json!({"action":"channel","query":{"channel_id":"board-b"}}),
+            serde_json::json!({"action":"api","path":"channel/threads","boardId":"board-b"}),
+            serde_json::json!({"action":"api","method":"POST","path":"channel/messages"}),
+            serde_json::json!({"action":"api","method":"DELETE","path":"channel/threads/t1"}),
         ] {
             assert!(route(&remote, req).is_err());
         }
@@ -2436,9 +2465,9 @@
         private.bound_agent_id = Some("auto-assigned".into());
         bot.qq_scenes.private.agent_id = "private-agent".into();
         bot.qq_scenes.group.agent_id = "group-agent".into();
-        bot.qq_scenes.guild.agent_id = "guild-agent".into();
+        bot.qq_scenes.guild.contacts.entry(guild.id.clone()).or_default().agent_id = Some("guild-agent".into());
         bot.qq_scenes.group.response_guidance = "群规".into();
-        bot.qq_scenes.guild.response_guidance = "频道职责".into();
+        bot.qq_scenes.guild.contacts.entry(guild.id.clone()).or_default().response_guidance = Some("频道职责".into());
         assert_eq!(qq_contact_agent(&bot, &private), "private-agent");
         assert_eq!(qq_contact_agent(&bot, &group), "group-agent");
         assert_eq!(qq_contact_agent(&bot, &guild), "guild-agent");
@@ -2460,14 +2489,13 @@
         bot.qq_scenes.private.enabled = false;
         assert!(!qq_contact_enabled(&bot, &private));
         assert!(qq_contact_enabled(&bot, &group));
-        bot.qq_scenes.guild.tool_access = QqToolAccess::Manage;
         assert_eq!(qq_contact_tool_access(&bot, &guild), QqToolAccess::Read);
         bot.qq_scenes.guild.contacts.entry(guild.id.clone()).or_default().tool_access = Some(QqToolAccess::Manage);
-        assert_eq!(qq_contact_tool_access(&bot, &guild), QqToolAccess::Manage);
-        assert!(!qq_board_allowed(&bot, &guild, "board-a"));
-        bot.qq_scenes.guild.tool_access = QqToolAccess::Read;
         assert_eq!(qq_contact_tool_access(&bot, &guild), QqToolAccess::Read);
-        bot.qq_scenes.guild.enabled = false;
+        assert!(!qq_board_allowed(&bot, &guild, "board-a"));
+        bot.qq_scenes.guild.contacts.entry(guild.id.clone()).or_default().tool_access = Some(QqToolAccess::Read);
+        assert_eq!(qq_contact_tool_access(&bot, &guild), QqToolAccess::Read);
+        bot.qq_scenes.guild.contacts.entry(guild.id.clone()).or_default().enabled = Some(false);
         assert_eq!(qq_contact_tool_access(&bot, &guild), QqToolAccess::Off);
         assert!(qq_contact_enabled(&bot, &group));
     }
@@ -2508,10 +2536,10 @@
         let state = remote_im_test_state();
         let (mut bot, mut guild) = qq_scene_fixture("guild");
         guild.remote_contact_id = "123".into();
-        bot.qq_scenes.guild.reply_mode = QqReplyMode::Direct;
         bot.qq_scenes.guild.contacts.insert(
             guild.id.clone(),
             QqContactOverride {
+                reply_mode: Some(QqReplyMode::Direct),
                 enabled: Some(true),
                 board_ids: vec!["11".into(), "22".into()],
                 ..Default::default()
@@ -2527,10 +2555,11 @@
             &state, &guild.id, guild.clone(),
         )
         .expect("绑定频道会话");
-        // 占住会话，让两条生产格式的入站都走普通队列，不启动模型或真实发送。
+        // 主会话忙时也必须立即交给独立客服，测试只截获启动参数。
+        let mut jobs = Vec::new();
         set_conversation_runtime_state(&state, &id, MainSessionState::AssistantStreaming)
             .expect("模拟已有轮次");
-        let cases = [("11", "msg-a", "甲"), ("22", "msg-b", "乙")];
+        let cases = [("11", "msg-a", "甲"), ("11", "msg-c", "丙"), ("22", "msg-b", "乙")];
         for (board, msg, text) in cases {
             let raw = serde_json::json!({
                 "id":msg, "guild_id":"123", "channel_id":board, "content":text,
@@ -2541,24 +2570,19 @@
             let input = qq_official_build_enqueue_input(
                 &bot, &sender, &raw, vec![ChatIngressPart::Text { text: text.into() }], scene, false,
             );
-            let accepted = remote_im_enqueue_message_internal(input, &state).await.expect("投递");
-            assert!(accepted.activate_assistant);
+            let accepted = remote_im_enqueue_with_guild_delegate(input, &state, |_, event, source, task| {
+                jobs.push((event, source, task));
+            }).await.expect("投递");
+            assert!(!accepted.activate_assistant);
             assert_eq!(accepted.conversation_id, id);
         }
-        set_conversation_runtime_state(&state, &id, MainSessionState::Idle).expect("释放会话");
-        for (board, msg, text) in cases {
-            let batch = claim_next_event_for_conversation(&state, &id)
-                .expect("认领普通队列").expect("各板块各自一轮");
-            assert_eq!(batch.len(), 1);
-            assert_eq!(batch[0].queue_mode, ChatQueueMode::Normal);
-            let sources = collect_remote_im_sources_matching(&batch, &[true], |_| true);
-            assert_eq!(qq_check_activation(&state, &id, &batch, &sources), Ok(false));
-            let prompt = qq_guild_round_prompt(&id, &batch, &sources)
+        assert_eq!(jobs.len(), cases.len());
+        assert_eq!(jobs.iter().map(|job| &job.2).collect::<std::collections::HashSet<_>>().len(), cases.len());
+        for ((board, msg, text), (event, source, _)) in cases.into_iter().zip(jobs) {
+            let batch = [event];
+            let prompt = qq_guild_round_prompt(&id, &batch, std::slice::from_ref(&source))
                 .expect("组装频道输入").expect("频道模型输入");
             assert_eq!(prompt.latest_user_text, format!("成员：{text}"));
-            set_conversation_remote_im_activation_sources(&state, &id, sources).expect("记录本轮来源");
-            let source = resolve_remote_im_auto_send_source(&state, &id, true)
-                .expect("解析自动回复").expect("唯一有效来源");
             assert_eq!(source.qq_message_id.as_deref(), Some(msg));
             let mut attempts = 0;
             qq_store_claimed_guild_history(&state, &batch[0], &source, || {
@@ -2575,7 +2599,6 @@
             let delivery = qq_reply_delivery(&bound, &source).expect("解析回源板块");
             assert_eq!(delivery.remote_contact_type, "channel");
             assert_eq!(delivery.remote_contact_id, board);
-            release_conversation_processing_claim(&state, &id).expect("结束本轮");
         }
         assert!(!conversation_has_pending_queue_events(&state, &id).expect("查询队列"));
     }

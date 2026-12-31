@@ -737,7 +737,7 @@
         >
           <div class="pointer-events-auto w-full">
           <div
-            v-if="activeConversationIsRemoteContact"
+            v-if="remoteImContactDashboardContactId"
             class="absolute bottom-full left-1/2 z-20 mb-3 -translate-x-1/2"
           >
             <RemoteImContactEnergyDashboard :snapshot="remoteImContactDashboardSnapshot" />
@@ -2380,7 +2380,8 @@ function handleDraftTitleChange(title: string) {
   });
 }
 const remoteImContactDashboardContactId = computed(() =>
-  activeConversationIsRemoteContact.value
+  activeConversationIsRemoteContact.value &&
+  (activeConversationSummary.value?.remotePlatform !== "qq_official" || activeConversationSummary.value.remoteContactType === "group")
     ? String(activeConversationSummary.value?.remoteContactId || "").trim()
     : "",
 );

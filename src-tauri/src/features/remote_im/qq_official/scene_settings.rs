@@ -25,7 +25,7 @@ fn qq_contact_enabled(channel: &RemoteImChannelConfig, contact: &RemoteImContact
     let enabled = match contact.remote_contact_type.as_str() {
         "private" => scenes.private.enabled,
         "group" => scenes.group.enabled,
-        "guild" => scenes.guild.enabled,
+        "guild" => true,
         _ => false,
     };
     enabled
@@ -41,17 +41,14 @@ fn qq_contact_tool_access(
     if !qq_contact_enabled(channel, contact) {
         return QqToolAccess::Off;
     }
-    let ceiling = match contact.remote_contact_type.as_str() {
-        "group" => channel.qq_scenes.group.tool_access,
-        "guild" => channel.qq_scenes.guild.tool_access,
+    let access = qq_scene_override(channel, contact)
+        .and_then(|item| item.tool_access)
+        .unwrap_or(QqToolAccess::Read);
+    match contact.remote_contact_type.as_str() {
+        "group" => channel.qq_scenes.group.tool_access.min(access),
+        "guild" => QqToolAccess::Read,
         _ => QqToolAccess::Off,
-    };
-    // 提高场景上限不能让所有已接管对象一起取得管理权。
-    ceiling.min(
-        qq_scene_override(channel, contact)
-            .and_then(|item| item.tool_access)
-            .unwrap_or(QqToolAccess::Read),
-    )
+    }
 }
 
 fn qq_board_allowed(
@@ -136,7 +133,7 @@ fn qq_contact_agent<'a>(channel: &'a RemoteImChannelConfig, contact: &RemoteImCo
     let default = match contact.remote_contact_type.as_str() {
         "private" => &scenes.private.agent_id,
         "group" => &scenes.group.agent_id,
-        "guild" => &scenes.guild.agent_id,
+        "guild" => "",
         _ => return "",
     };
     qq_scene_override(channel, contact)
@@ -164,7 +161,7 @@ fn qq_scene_guidance<'a>(channel: &'a RemoteImChannelConfig, contact: &RemoteImC
     let default = match contact.remote_contact_type.as_str() {
         "private" => &scenes.private.response_guidance,
         "group" => &scenes.group.response_guidance,
-        "guild" => &scenes.guild.response_guidance,
+        "guild" => "",
         _ => return "",
     };
     qq_scene_override(channel, contact)
@@ -323,7 +320,7 @@ fn qq_validate_scene_changes(
                 }
                 if kind != "guild" && !item.board_ids.is_empty()
                     || kind == "guild" && item.allow_send_files.is_some()
-                    || kind == "private" && (item.tool_access.is_some() || item.reply_mode.is_some())
+                    || kind != "group" && (item.tool_access.is_some() || item.reply_mode.is_some())
                     || kind != "group"
                         && (item.activation_mode.is_some()
                             || item.activation_keywords.is_some()

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import type { RemoteImChannelConfig, RemoteImContact } from "../../../../../types/app";
 import { createQqSceneSettings } from "./helpers";
-import { applyQqBatch, belongsToScene, canApplyQqPreferences, copyQqPreferences, effectiveAccess, qqEnabled, useQqSceneDrafts } from "./qq-scenes";
+import { applyQqBatch, belongsToScene, canApplyQqPreferences, copyQqPreferences, effectiveAccess, patchQqContactOverride, qqEnabled, useQqSceneDrafts } from "./qq-scenes";
 
 const contact = (id: string, type: string, channelId = "a") => ({
   id, platform: "qq_official", channelId, remoteContactType: type, allowReceive: true, allowSend: true, boundAgentId: "generated",
@@ -11,15 +11,30 @@ const items = [contact("dm", "private"), contact("g", "group"), contact("s", "gu
 const robot = (id: string) => ({ id, platform: "qq_official", qqScenes: createQqSceneSettings() } as RemoteImChannelConfig);
 
 describe("QQ 独立接管设置", () => {
-  it("群与频道默认委托，复制直接模式和恢复跟随均不改变私聊", () => {
+  it("频道禁止通过复制或批量操作切换到主会话", () => {
     const draft = createQqSceneSettings();
-    expect([draft.group.replyMode, draft.guild.replyMode]).toEqual(["delegate", "delegate"]);
+    expect(draft.group.replyMode).toBe("delegate");
+    expect(draft.guild).toEqual({ contacts: {} });
     const direct = copyQqPreferences("guild", items[2], { replyMode: "direct" });
     expect(applyQqBatch("a", "guild", items, ["t"], draft, direct.patch)).toBe(true);
-    expect(draft.guild.contacts.t.replyMode).toBe("direct");
-    expect(applyQqBatch("a", "guild", items, ["t"], draft, { replyMode: undefined })).toBe(true);
     expect(draft.guild.contacts.t).not.toHaveProperty("replyMode");
-    expect(applyQqBatch("a", "private", items, ["dm"], draft, direct.patch)).toBe(false);
+    expect(applyQqBatch("a", "guild", items, ["t"], draft, { replyMode: "direct" })).toBe(false);
+    expect(applyQqBatch("a", "private", items, ["dm"], draft, { replyMode: "direct" })).toBe(false);
+  });
+  it("频道联系人覆盖里的旧回复方式和工具权限在改动时被清掉，群聊保留工具权限", () => {
+    const draft = createQqSceneSettings();
+    draft.guild.contacts.s = { enabled: true, boardIds: ["101"], replyMode: "direct", toolAccess: "manage" };
+    patchQqContactOverride(draft, "guild", "s", { responseGuidance: "解答" });
+    expect(draft.guild.contacts.s).toEqual({ enabled: true, boardIds: ["101"], responseGuidance: "解答" });
+    draft.guild.contacts.t = { replyMode: "direct", toolAccess: "off" };
+    expect(applyQqBatch("a", "guild", items, ["t"], draft, { enabled: true })).toBe(true);
+    expect(draft.guild.contacts.t).toEqual({ enabled: true });
+    draft.private.contacts.dm = { allowSendFiles: true, replyMode: "direct", toolAccess: "read" };
+    patchQqContactOverride(draft, "private", "dm", { enabled: false });
+    expect(draft.private.contacts.dm).toEqual({ allowSendFiles: true, enabled: false });
+    draft.group.contacts.g = { replyMode: "direct", toolAccess: "read", activationMode: "mention" };
+    patchQqContactOverride(draft, "group", "g", { enabled: true });
+    expect(draft.group.contacts.g).toEqual({ replyMode: "direct", toolAccess: "read", activationMode: "mention", enabled: true });
   });
   it("按真实类型和本地机器人区分联系人，不把子频道或未知类型当成私聊", () => {
     expect(items.filter((item) => belongsToScene(item, "a", "guild")).map((item) => item.id)).toEqual(["s", "t"]);
@@ -45,7 +60,7 @@ describe("QQ 独立接管设置", () => {
     expect(canApplyQqPreferences(clipboard, "b", "guild", items)).toBe(false);
     expect(canApplyQqPreferences(clipboard, "a", "guild", items)).toBe(true);
     expect(applyQqBatch("a", "guild", items, ["t"], draft, clipboard.patch)).toBe(true);
-    expect(draft.guild.contacts.t).toEqual({ boardIds: ["201"], toolAccess: "off", enabled: false, agentId: "", responseGuidance: "公示" });
+    expect(draft.guild.contacts.t).toEqual({ boardIds: ["201"], enabled: false, agentId: "", responseGuidance: "公示" });
   });
   it("群模板只快照偏好，不让关键词在对象之间共用数组", () => {
     const group = contact("g2", "group");
@@ -72,7 +87,7 @@ describe("QQ 独立接管设置", () => {
     editor.draft.value.private.agentId = "p";
     editor.draft.value.group.behavior.patienceSeconds = 45;
     editor.draft.value.guild.contacts.s = { enabled: true, boardIds: ["101"], everyThreadBoardIds: ["101"] };
-    editor.draft.value.guild.enabled = false;
+    editor.draft.value.guild.contacts.other = { enabled: false };
     expect(persist).not.toHaveBeenCalled();
     expect(await editor.save(["guild"])).toBe(true);
     expect(editor.dirty.value).toEqual(["private", "group"]);
@@ -88,14 +103,14 @@ describe("QQ 独立接管设置", () => {
     const current = ref(robot("a"));
     const first = current.value;
     const editor = useQqSceneDrafts(current, () => true);
-    editor.draft.value.guild.agentId = "owner";
+    editor.draft.value.guild.contacts.s = { agentId: "owner" };
     const pending = editor.save(["guild"]);
     current.value = robot("b");
     await pending;
     await nextTick();
-    expect(first.qqScenes?.guild.agentId).toBe("owner");
-    expect(editor.draft.value.guild.agentId).toBe("");
-    expect(editor.saved.value.guild.agentId).toBe("");
+    expect(first.qqScenes?.guild.contacts.s.agentId).toBe("owner");
+    expect(editor.draft.value.guild.contacts.s).toBeUndefined();
+    expect(editor.saved.value.guild.contacts.s).toBeUndefined();
   });
   it("保存失败时还原配置，不丢草稿；保存期间继续编辑仍显示未保存", async () => {
     const current = ref(robot("a"));

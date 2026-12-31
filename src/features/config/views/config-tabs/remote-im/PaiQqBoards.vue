@@ -12,19 +12,21 @@
     <p v-if="forumSubscribed === false && boards.some(board => board.kind === 10007)" class="text-xs text-base-content bg-warning/20 rounded-field p-2" role="status">
       {{ t('config.remoteIm.qq.forumUnavailable') }}
     </p>
-    <div v-for="board in boards" :key="board.id" class="flex min-w-0 items-center justify-between gap-2 py-1 text-sm">
-      <span class="min-w-0 break-all"># {{ board.name }}</span>
-      <select v-if="board.kind === 10007" class="select select-sm w-auto max-w-[60%]" :aria-label="board.name" :data-qq-board="board.id"
-        :value="!ids.includes(board.id) ? 'off' : every.includes(board.id) ? 'every' : 'mention'"
-        @change="setForum(board.id, ($event.target as HTMLSelectElement).value)">
-        <option value="off">{{ t('config.remoteIm.qq.offline') }}</option>
-        <option value="mention">{{ t('config.remoteIm.qq.onlyMention') }}</option>
-        <option value="every">{{ t('config.remoteIm.qq.everyThread') }}</option>
-      </select>
-      <label v-else class="flex shrink-0 items-center gap-2 text-xs">
-        {{ t(board.kind !== 0 ? 'config.remoteIm.qq.unsupported' : ids.includes(board.id) ? 'config.remoteIm.qq.mention' : 'config.remoteIm.qq.offline') }}
-        <input class="toggle toggle-sm" type="checkbox" :data-qq-board="board.id" :aria-label="board.name" :disabled="board.kind !== 0" :checked="board.kind === 0 && ids.includes(board.id)" @change="toggle(board)" />
-      </label>
+    <div v-if="boards.length" class="-mx-4 divide-y divide-base-300/60 [&>*]:px-4">
+      <div v-for="board in boards" :key="board.id" class="flex min-w-0 items-center justify-between gap-2 py-2 text-sm">
+        <span class="min-w-0 break-all"># {{ board.name }}</span>
+        <select v-if="board.kind === 10007" class="select select-sm w-auto max-w-[60%]" :aria-label="board.name" :data-qq-board="board.id"
+          :value="!ids.includes(board.id) ? 'off' : every.includes(board.id) ? 'every' : 'mention'"
+          @change="setForum(board.id, ($event.target as HTMLSelectElement).value)">
+          <option value="off">{{ t('config.remoteIm.qq.offline') }}</option>
+          <option value="mention">{{ t('config.remoteIm.qq.onlyMention') }}</option>
+          <option value="every">{{ t('config.remoteIm.qq.everyThread') }}</option>
+        </select>
+        <label v-else class="flex shrink-0 items-center gap-2 text-xs">
+          {{ t(ids.includes(board.id) ? 'config.remoteIm.qq.mention' : 'config.remoteIm.qq.offline') }}
+          <input class="toggle toggle-sm" type="checkbox" :data-qq-board="board.id" :aria-label="board.name" :checked="ids.includes(board.id)" @change="toggle(board)" />
+        </label>
+      </div>
     </div>
     <button v-if="ids.length" type="button" class="btn btn-ghost btn-md justify-self-start" @click="emit('change', [], [])">{{ t('config.remoteIm.qq.removeBoards') }}</button>
   </ConfigRowField>
@@ -48,7 +50,8 @@ async function refresh() {
   loading.value = true;
   failed.value = false;
   try {
-    boards.value = await invoke<QqBoard[]>("qq_official_list_guild_boards", { input: { contactId: props.contactId } });
+    const result = await invoke<QqBoard[]>("qq_official_list_guild_boards", { input: { contactId: props.contactId } });
+    boards.value = result.filter(board => board.kind === 0 || board.kind === 10007);
   } catch {
     failed.value = true;
   } finally {
@@ -63,7 +66,6 @@ function setForum(id: string, mode: string) {
   emit("change", ids, every);
 }
 function toggle(board: QqBoard) {
-  if (board.kind !== 0) return;
   emit("change", props.ids.includes(board.id) ? props.ids.filter((id) => id !== board.id) : [...props.ids, board.id], props.every.filter(id => id !== board.id));
 }
 onMounted(refresh);

@@ -4292,7 +4292,6 @@ mod qq_scenes_migration_tests {
             agent_id: Some("c-agent".to_string()), ..Default::default()
         }, "频道绑定不代表已选择板块或允许管理");
         assert!(scenes.private.response_guidance.is_empty());
-        assert!(scenes.guild.response_guidance.is_empty());
         assert_eq!(scenes.group.response_guidance, "只在群里");
         assert_eq!(scenes.group.behavior.patience_seconds, 123);
         assert_eq!(scenes.group.behavior.group_reply_pacing.secretary_inspection_seconds, 321);

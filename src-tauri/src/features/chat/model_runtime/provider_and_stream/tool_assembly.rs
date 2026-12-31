@@ -735,7 +735,13 @@ fn runtime_tool_policy_from_session(
     if let Some(RemoteImToolTarget { channel, contact, .. }) = bound_contact.as_ref() {
         policy.qq_tool = qq_enabled_tool(channel, contact);
         policy.qq_turn = policy.qq_tool.map(|_| turn);
-        let resolved_scope = runtime_tool_origin_scope_from_contact_type(&contact.remote_contact_type);
+        let resolved_scope = if policy.qq_tool == Some("qq_channel") && !policy.remote_qq_guild
+            && qq_is_local_guild_turn(state, &conversation_id) {
+            policy.local_conversation = true;
+            RuntimeToolOriginScope::Local
+        } else {
+            runtime_tool_origin_scope_from_contact_type(&contact.remote_contact_type)
+        };
         policy.origin_scope = if resolved_scope == RuntimeToolOriginScope::Unknown
             && policy.origin_scope == RuntimeToolOriginScope::RemoteUnknown
         {

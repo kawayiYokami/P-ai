@@ -37,10 +37,8 @@ qqScenes.private.agentId = "jade";
 qqScenes.private.responseGuidance = "先确认对方的需求，再给出简短建议。";
 qqScenes.group.agentId = "sun";
 qqScenes.group.responseGuidance = "只回答与活动有关的问题。";
-qqScenes.guild.agentId = "jade";
-qqScenes.guild.responseGuidance = "解答使用问题，收集功能反馈。";
-qqScenes.guild.contacts["guild-1"] = { enabled: true, boardIds: ["101"], toolAccess: "read" };
-qqScenes.guild.contacts["guild-2"] = { enabled: true, boardIds: [], toolAccess: "off" };
+qqScenes.guild.contacts["guild-1"] = { agentId: "jade", responseGuidance: "解答使用问题，收集功能反馈。", enabled: true, boardIds: ["101"] };
+qqScenes.guild.contacts["guild-2"] = { enabled: true, boardIds: [] };
 const channel: RemoteImChannelConfig = {
   id: "demo-qq", name: "南风机器人", platform: "qq_official", enabled: true, qqScenes,
   credentials: { appId: "demo", appSecret: "example", sandbox: true }, receiveFiles: true, streamingSend: false,

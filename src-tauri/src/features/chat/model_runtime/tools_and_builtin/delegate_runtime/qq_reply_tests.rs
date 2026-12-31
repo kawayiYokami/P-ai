@@ -30,7 +30,7 @@ fn input(kind: &str, board: &str) -> (ChatPendingEvent, RemoteImActivationSource
             ..Default::default()
         },
     );
-    channel.qq_scenes.guild.response_guidance = "频道职责".into();
+    channel.qq_scenes.guild.contacts.get_mut("record").expect("频道").response_guidance = Some("频道职责".into());
     channel.qq_scenes.group.response_guidance = "群职责".into();
     let agent = AgentProfile {
         id: event.session_info.agent_id.clone(),
@@ -147,7 +147,7 @@ fn qq_reply_delegate_only_attaches_one_authorized_read_tool() {
         context.api.enable_tools = false;
         assert!(build(&context).tools.is_empty());
         context.api.enable_tools = true;
-        context.channel.qq_scenes.guild.tool_access = QqToolAccess::Off;
+        context.channel.qq_scenes.guild.contacts.get_mut("record").expect("频道").enabled = Some(false);
         context.channel.qq_scenes.group.tool_access = QqToolAccess::Off;
         assert!(build(&context).tools.is_empty());
     }

@@ -10275,8 +10275,9 @@
                 let request = build_genai_chat_request(&prompt).expect("构造模型请求");
                 assert_eq!(request.messages.len(), 1);
                 assert!(matches!(request.messages[0].role, genai::chat::ChatRole::User));
-                let interface = build_human_interface_environment_block(Some("guild"), false);
-                assert_eq!(request.system.as_deref(), Some(interface.as_str()));
+                let interface = request.system.as_deref().expect("客服提示");
+                assert!(interface.contains("频道客服") && interface.contains("只读"));
+                assert!(!interface.contains("boardId") && !interface.contains("本机用户直接对话"));
                 let meta = format!("guild: 123 · channel: {expected_board}");
                 assert_eq!(request.messages[0].content.texts(), vec![meta.as_str(), expected_text]);
             }
@@ -10339,7 +10340,7 @@
             ..Default::default()
         };
         channel.qq_scenes.private.response_guidance = "非公开-私聊要求".into();
-        channel.qq_scenes.guild.response_guidance = "频道默认职责".into();
+        channel.qq_scenes.guild.contacts.entry("other".into()).or_default().response_guidance = Some("其他频道职责".into());
         let mut agent = default_agent();
         agent.name = "公开名字".into();
         agent.summary = "公开简介".into();
@@ -10350,8 +10351,8 @@
         let mut prompt = qq_guild_round_prompt("qq-board-test", &events, &sources)
             .expect("合法输入").expect("远端轮");
         for (override_text, expected, excluded) in [
-            (None, "频道默认职责", "对象职责"),
-            (Some("对象职责"), "对象职责", "频道默认职责"),
+            (None, "公开名字", "其他频道职责"),
+            (Some("对象职责"), "对象职责", "其他频道职责"),
         ] {
             channel.qq_scenes.guild.contacts.insert(contact.id.clone(), QqContactOverride {
                 enabled: Some(true),

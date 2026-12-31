@@ -5016,13 +5016,12 @@ reasoningEfforts = ["low", "high"]
         }))
         .expect("读入只有部分场景字段的渠道");
         let scenes = channel.qq_scenes;
-        assert!(scenes.private.enabled && scenes.group.enabled && scenes.guild.enabled);
+        assert!(scenes.private.enabled && scenes.group.enabled);
         assert!(scenes.private.allow_send_files && scenes.private.merge_messages);
         assert!(scenes.group.allow_send_files);
         assert_eq!(scenes.group.activation_mode, QqActivationMode::Mention);
         assert_eq!(scenes.group.response_strategy, QqResponseStrategy::SmartJudge);
         assert_eq!(scenes.group.tool_access, QqToolAccess::Read);
-        assert_eq!(scenes.guild.tool_access, QqToolAccess::Read);
         assert!(QqToolAccess::Off < QqToolAccess::Read && QqToolAccess::Read < QqToolAccess::Manage);
         assert_eq!(scenes.group.contacts["local"], QqContactOverride::default());
         assert!(scenes.private.contacts.is_empty() && scenes.guild.contacts.is_empty());
@@ -5033,7 +5032,7 @@ reasoningEfforts = ["low", "high"]
         let channel: RemoteImChannelConfig = serde_json::from_value(serde_json::json!({
             "id": "bot", "platform": "qq_official", "name": "QQ",
             "qqScenes": {
-                "guild": {"toolAccess": 42},
+                "guild": {"contacts": {"bad": {"toolAccess": 42}}},
                 "group": {
                     "activationMode": "unexpected", "responseStrategy": 42, "toolAccess": "admin",
                     "contacts": {
@@ -5046,7 +5045,7 @@ reasoningEfforts = ["low", "high"]
         }))
         .expect("脏唤醒、应答或工具权限不应导致渠道反序列化失败");
         let group = &channel.qq_scenes.group;
-        assert_eq!(channel.qq_scenes.guild.tool_access, QqToolAccess::Off);
+        assert_eq!(channel.qq_scenes.guild.contacts["bad"].tool_access, Some(QqToolAccess::Off));
         assert_eq!(group.tool_access, QqToolAccess::Off);
         assert_eq!(group.contacts["broken"].tool_access, Some(QqToolAccess::Off));
         assert_eq!(group.activation_mode, QqActivationMode::Never);
@@ -5074,8 +5073,10 @@ reasoningEfforts = ["low", "high"]
                     "behavior": {"muteKeywords": ["静默"]},
                     "contacts": {"g1": {"activationMode": "keyword", "activationKeywords": [],
                         "responseStrategy": "always_reply", "enabled": false}}},
-                "guild": {"agentId": "c", "responseGuidance": "频道", "toolAccess": "manage",
-                    "contacts": {"c1": {"boardIds": ["board", "forum"], "everyThreadBoardIds": ["forum"], "toolAccess": "read"}}}
+                "guild": {"contacts": {
+                    "c1": {"boardIds": ["board", "forum"], "everyThreadBoardIds": ["forum"]},
+                    "c2": {"agentId": "c", "responseGuidance": "频道", "enabled": true}
+                }}
             }
         }))
         .expect("构造三场景渠道");
@@ -5109,7 +5110,12 @@ reasoningEfforts = ["low", "high"]
         assert!(other.get("behaviorSettings").is_some());
         let raw = read_json_file_value(&dir.join("bot.json")).expect("QQ 渠道落盘");
         assert!(raw.get("behaviorSettings").is_none());
-        assert_eq!(raw["qqScenes"]["guild"]["toolAccess"], "manage");
+        let guild = &raw["qqScenes"]["guild"];
+        assert!(guild.get("toolAccess").is_none(), "频道不应保存总权限");
+        assert!(guild["contacts"]["c1"].get("toolAccess").is_none());
+        assert_eq!(guild["contacts"]["c2"], serde_json::json!({
+            "agentId": "c", "responseGuidance": "频道", "enabled": true
+        }));
         assert_eq!(raw["qqScenes"]["group"]["toolAccess"], "off");
         assert_eq!(
             raw["qqScenes"]["private"]["contacts"]["p1"],

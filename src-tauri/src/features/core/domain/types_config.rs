@@ -1404,28 +1404,10 @@ impl Default for QqGroupSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct QqGuildSettings {
-    reply_mode: QqReplyMode,
-    enabled: bool,
-    agent_id: String,
-    response_guidance: String,
-    tool_access: QqToolAccess,
     contacts: std::collections::BTreeMap<String, QqContactOverride>,
-}
-
-impl Default for QqGuildSettings {
-    fn default() -> Self {
-        Self {
-            reply_mode: QqReplyMode::default(),
-            enabled: true,
-            agent_id: String::new(),
-            response_guidance: String::new(),
-            tool_access: QqToolAccess::Read,
-            contacts: Default::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
