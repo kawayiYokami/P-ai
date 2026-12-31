@@ -46,7 +46,13 @@
 
       <!-- 联系人面页头只有群聊行为；添加分组在列表尾部，搜索已去掉 -->
       <div
-        v-else-if="inDetailMode && selectedChannel && !isQq"
+        v-else-if="inDetailMode && selectedChannel && isQq && detailTab === 'contacts'"
+      >
+        <ChannelBehaviorSettingsModal :channel="selectedChannel" :qq-group-behavior="qqDraft.group.behavior"
+          :full-messages="!!qqCapabilities?.groupFullMessages" :save-config-action="props.saveConfigAction"
+          :set-status-action="props.setStatusAction" @apply-group="qqDraft.group.behavior = $event" />
+      </div>
+      <div v-else-if="inDetailMode && selectedChannel && !isQq"
         class="flex flex-wrap items-center gap-2"
       >
         <ChannelBehaviorSettingsModal
@@ -66,7 +72,7 @@
         <div v-if="isQq" class="grid min-w-0 gap-2 pb-3">
           <div class="flex flex-wrap items-center gap-2">
             <span class="min-w-0 truncate text-sm font-semibold">{{ selectedChannel.name }}</span>
-            <template v-if="!qqScene">
+            <template v-if="detailTab === 'channel'">
               <label class="flex items-center gap-2 text-xs">
                 <input type="checkbox" class="toggle toggle-sm" :checked="selectedChannel.enabled" :disabled="saving || qqBusy" @change="toggleSelectedChannelEnabled(!selectedChannel.enabled)" />
                 {{ getChannelStatusInfo(selectedChannel).text }}
@@ -75,19 +81,22 @@
                 <AppIcon name="scroll-text" class="size-4" />{{ t('config.remoteIm.viewLogs') }}
               </button>
             </template>
-            <button v-if="qqScene !== 'private'" type="button" class="btn btn-md btn-ghost gap-1.5" :disabled="qqContactSyncBusy || contactsLoading" data-qq="sync" @click="refreshQqOfficialContacts(qqScene)">
+            <button type="button" class="btn btn-md btn-ghost gap-1.5" :disabled="qqContactSyncBusy || contactsLoading" data-qq="sync" @click="refreshQqOfficialContacts(null)">
               <span v-if="qqContactSyncBusy" class="loading loading-spinner loading-xs" />
               <AppIcon v-else name="refresh-cw" class="size-4" />
-              {{ t(qqScene === 'group' ? 'config.remoteIm.qq.reload' : qqScene === 'guild' ? 'config.remoteIm.qq.sync' : 'config.remoteIm.qqContactSync') }}
+              {{ t('config.remoteIm.qqContactSync') }}
             </button>
-            <div v-if="qqScene ? qqDirty.includes(qqScene) || qqWorkspaceDirty(qqScene) : channelDirty" class="ml-auto flex flex-wrap items-center gap-2">
-              <span v-if="qqScene" class="text-xs text-base-content/65">{{ qqScopeText(qqScene) }}</span>
-              <button type="button" class="btn btn-md btn-primary gap-1.5" data-qq="save" :disabled="saving || qqBusy || contactSaving" @click="qqScene ? saveQqScenes([qqScene]) : saveChannels()">
+            <select v-if="detailTab === 'contacts'" v-model="qqDefaults" class="select select-sm w-auto" data-qq="defaults" :aria-label="t('config.remoteIm.qq.defaults')">
+              <option :value="null">{{ t('config.remoteIm.qq.defaults') }}</option>
+              <option v-for="key in qqSceneKeys" :key="key" :value="key">{{ t(`config.remoteIm.qq.${key}Defaults`) }}</option>
+            </select>
+            <div v-if="detailTab === 'contacts' ? qqHasDrafts : channelDirty" class="ml-auto flex flex-wrap items-center gap-2">
+              <button type="button" class="btn btn-md btn-primary gap-1.5" data-qq="save" :disabled="saving || qqBusy || contactSaving" @click="detailTab === 'contacts' ? saveQqScenes(qqSceneKeys) : saveChannels()">
                 <AppIcon name="save" class="size-4" />{{ t('common.save') }}
               </button>
             </div>
           </div>
-          <div v-if="!qqScene" class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-base-content/65">
+          <div v-if="detailTab === 'channel'" class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-base-content/65">
             <span v-if="!qqCapabilities">{{ t('config.remoteIm.qq.unknown') }}</span>
             <template v-else>
               <span>{{ t(qqCapabilities.groupFullMessages ? 'config.remoteIm.qq.full' : 'config.remoteIm.qq.limited') }}</span>
@@ -276,41 +285,15 @@
           </div>
         </ConfigGroup>
 
-        <div v-else-if="isQq && qqScene" class="@container/qq">
-          <PaiQqScene :key="qqScene" :scene="qqScene" :channel="selectedChannel" :config="config" :draft="qqDraft" :list="qqLists[qqScene]"
-            :items="currentChannelContacts" :groups="currentChannelGroups" :personas="personas" :avatars="personaAvatarUrlMap"
-            :capabilities="qqCapabilities" :name="contactDisplayName" v-model:clipboard="qqClipboard" @select="selectQqContact" @open="openQqConversation"
-            @move="moveContactsToGroup" @add-group="openContactGroupCreateDialog" @logs="openContactLogsModal">
-            <template #groupActions="{ group }">
-              <div v-if="group" class="flex min-w-0 flex-wrap gap-1">
-                <template v-if="contactGroupEditMode === 'rename' && contactGroupEditTargetId === group.id">
-                  <input v-model="contactGroupNameDraft" class="input input-sm w-full" @keydown.enter.prevent="submitContactGroupEdit" @keydown.esc="cancelContactGroupEdit" />
-                  <button type="button" class="btn btn-md btn-ghost" @click="submitContactGroupEdit">{{ t('common.confirm') }}</button>
-                  <button type="button" class="btn btn-md btn-ghost" @click="cancelContactGroupEdit">{{ t('common.cancel') }}</button>
-                </template>
-                <template v-else>
-                  <button type="button" class="btn btn-md btn-ghost" @click="startContactGroupRename(group)">{{ t('config.remoteIm.contactGroupRenameTitle') }}</button>
-                  <button type="button" class="btn btn-md btn-ghost" @click="deleteContactGroup(group)">{{ t('config.remoteIm.contactGroupDeleteTitle') }}</button>
-                </template>
-              </div>
-            </template>
-            <template #workspace="{ item }">
-              <details v-if="contactDraft && item.id === selectedContactId" class="min-w-0">
-                <summary class="cursor-pointer text-sm font-medium">{{ t('config.remoteIm.preferredModel') }} / {{ t('config.remoteIm.workspace') }}</summary>
-                <div class="grid min-w-0 gap-2 py-2">
-                  <ApiConfigPicker size="sm" :model-value="contactConversationModel.preferredApiConfigId" :api-providers="config.apiProviders" capability="all"
-                    :placeholder="t('config.remoteIm.preferredModelUnset')" @update:model-value="onContactConversationModelChange" />
-                  <WorkspaceConfigCard :main-path="contactMainPath" :secondary-paths="contactSecondaryPaths" :access="contactUnifiedAccess"
-                    :access-options="REMOTE_WORKSPACE_ACCESS_OPTIONS" :available-workspaces="contactAvailableWorkspaces" :show-git-features="false"
-                    @update:main-path="onContactMainPathUpdate" @update:access="onContactAccessUpdate" @add-secondary="onContactAddSecondary" @remove-secondary="onContactRemoveSecondary" />
-                </div>
-              </details>
-            </template>
-          </PaiQqScene>
-        </div>
         <!-- 联系人设置面：分组各一张 ConfigGroup，组内联系人仍是行 -->
         <div v-else class="space-y-3">
 
+          <template v-if="isQq">
+            <p v-for="key in qqSceneKeys.filter(hasQqChanges)" :key="key" class="text-xs text-base-content/65">{{ qqScopeText(key) }}</p>
+            <PaiQqScene v-if="qqDefaults" :key="qqDefaults" :scene="qqDefaults" :channel="selectedChannel" :config="config" :draft="qqDraft" :items="currentChannelContacts"
+              :groups="currentChannelGroups" :personas="personas" :avatars="personaAvatarUrlMap" :capabilities="qqCapabilities"
+              :name="contactDisplayName" v-model:clipboard="qqClipboard" />
+          </template>
           <!-- 分组编辑/重命名失败就地报错：放在分组列表上方，与「创建分组」的错误合用一处 -->
           <p
             v-if="contactGroupError"
@@ -383,7 +366,7 @@
                     type="button"
                     class="inline-flex h-7 items-center gap-1.5 rounded-md border border-base-content/15 bg-base-100 px-2.5 text-xs font-medium text-base-content shadow-xs transition-colors hover:bg-base-200/70"
                     :title="t('config.remoteIm.batchSettingsTitle')"
-                    @click="openBatchSettingsWizard(section.key)"
+                    @click="isQq ? qqBatchGroup = qqBatchGroup === section.key ? null : section.key : openBatchSettingsWizard(section.key)"
                   >
                     <AppIcon name="list-checks" class="h-3.5 w-3.5" />
                     <span>{{ t("config.remoteIm.batchSettings") }}</span>
@@ -391,6 +374,11 @@
                 </div>
               </div>
 
+              <template v-if="isQq && qqBatchGroup === section.key">
+                <PaiQqScene v-for="key in qqSceneKeys" :key="key" :scene="key" :batch-items="section.items" @close="qqBatchGroup = null" :channel="selectedChannel" :config="config" :draft="qqDraft" :items="currentChannelContacts"
+              :groups="currentChannelGroups" :personas="personas" :avatars="personaAvatarUrlMap" :capabilities="qqCapabilities"
+              :name="contactDisplayName" v-model:clipboard="qqClipboard" />
+              </template>
               <!-- 空分组：给一行提示 + 就地删除入口，不用绕右键菜单 -->
               <div
                 v-if="section.group && section.items.length === 0"
@@ -414,6 +402,27 @@
                   :key="item.id"
                   class="transition-colors"
                 >
+                  <template v-if="isQq">
+                    <PaiQqScene v-if="isQqScene(item.remoteContactType)" :scene="item.remoteContactType" :item="item"
+                      :expanded="selectedContactId === item.id" @select="selectQqContact" @open="openQqConversation"
+                      @move="moveContactsToGroup" @logs="openContactLogsModal" :channel="selectedChannel" :config="config" :draft="qqDraft" :items="currentChannelContacts"
+              :groups="currentChannelGroups" :personas="personas" :avatars="personaAvatarUrlMap" :capabilities="qqCapabilities"
+              :name="contactDisplayName" v-model:clipboard="qqClipboard">
+            <template #workspace="{ item }">
+              <details v-if="contactDraft && item.id === selectedContactId" class="min-w-0">
+                <summary class="cursor-pointer text-sm font-medium">{{ t('config.remoteIm.preferredModel') }} / {{ t('config.remoteIm.workspace') }}</summary>
+                <div class="grid min-w-0 gap-2 py-2">
+                  <ApiConfigPicker size="sm" :model-value="contactConversationModel.preferredApiConfigId" :api-providers="config.apiProviders" capability="all"
+                    :placeholder="t('config.remoteIm.preferredModelUnset')" @update:model-value="onContactConversationModelChange" />
+                  <WorkspaceConfigCard :main-path="contactMainPath" :secondary-paths="contactSecondaryPaths" :access="contactUnifiedAccess"
+                    :access-options="REMOTE_WORKSPACE_ACCESS_OPTIONS" :available-workspaces="contactAvailableWorkspaces" :show-git-features="false"
+                    @update:main-path="onContactMainPathUpdate" @update:access="onContactAccessUpdate" @add-secondary="onContactAddSecondary" @remove-secondary="onContactRemoveSecondary" />
+                </div>
+              </details>
+            </template>
+                    </PaiQqScene>
+                  </template>
+                  <template v-else>
                   <div
                     class="flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-base-content/3"
                     :class="isContactExpanded(item.id) ? 'bg-base-content/3' : ''"
@@ -656,6 +665,7 @@
                     </template>
                   </div>
                   </Transition>
+                  </template>
                 </div>
               </div>
             </div>
@@ -2207,30 +2217,22 @@ const legacyTabs = useDetailTabs({
 });
 
 const isQq = computed(() => selectedChannel.value?.platform === "qq_official");
-const qqScene = ref<QqScene | null>(null);
-const { draft: qqDraft, saved: qqSaved, lists: qqLists, clipboard: qqClipboard, busy: qqBusy,
+const qqDefaults = ref<QqScene | null>(null);
+const qqBatchGroup = ref<string | null>(null);
+const { draft: qqDraft, saved: qqSaved, clipboard: qqClipboard, busy: qqBusy,
   dirty: qqDirty, reset: resetQqDrafts, save: persistQqScenes } = useQqSceneDrafts(selectedChannel, () => props.saveConfigAction());
 const qqCapabilities = ref<QqCapabilities | null>(null);
 const qqError = ref("");
-const detailTab = computed(() => isQq.value ? qqScene.value || "channel" : legacyTabs.detailTab.value);
-const detailTabs = computed(() => {
-  if (!isQq.value || !inDetailMode.value) return legacyTabs.tabs.value;
-  return [
-    { key: "channel", label: t("config.remoteIm.qq.connection"), badge: channelDirty.value ? "●" : "" },
-    ...qqSceneKeys.map((key) => ({ key, label: t(`config.remoteIm.qq.${key}`), badge: qqDirty.value.includes(key) || qqWorkspaceDirty(key) ? "●" : "" })),
-  ];
-});
+const { detailTab, tabs: detailTabs } = legacyTabs;
 function resetDetailTab() {
   legacyTabs.resetTab();
-  qqScene.value = null;
+  qqDefaults.value = null;
+  qqBatchGroup.value = null;
   qqError.value = "";
 }
 function onDetailTabChange(key: string) {
-  if (!isQq.value) return legacyTabs.selectTab(key);
-  qqScene.value = isQqScene(key) ? key : null;
-  qqError.value = "";
-  cancelContactGroupEdit();
-  if (!qqScene.value) selectQqContact("");
+  legacyTabs.selectTab(key);
+  if (isQq.value) cancelContactGroupEdit();
 }
 async function refreshQqCapabilities() {
   const channelId = selectedChannelId.value;
@@ -2326,7 +2328,7 @@ watch(
     if (!inDetailMode.value || contactsLoading.value || detailTabAutoResolved.value) return;
     detailTabAutoResolved.value = true;
     // 通讯录不为空就直接打开通讯录：进来大概率是要看联系人，不是改平台参数
-    if (!isQq.value && currentChannelContacts.value.length > 0) onDetailTabChange("contacts");
+    if (currentChannelContacts.value.length > 0) onDetailTabChange("contacts");
   },
 );
 
@@ -2423,8 +2425,8 @@ watch(contactDraft, (draft) => {
   if (contactDraftDirty.value) qqWorkspaces.value[item.id] = { scene: item.remoteContactType, draft, snapshot: contactDraftSnapshot.value };
   else delete qqWorkspaces.value[item.id];
 }, { deep: true });
-function qqWorkspaceDirty(scene: QqScene) {
-  return Object.values(qqWorkspaces.value).some((entry) => entry.scene === scene);
+function hasQqChanges(scene: QqScene) {
+  return qqDirty.value.includes(scene) || Object.values(qqWorkspaces.value).some((entry) => entry.scene === scene);
 }
 const qqHasDrafts = computed(() => !!qqDirty.value.length || !!Object.keys(qqWorkspaces.value).length);
 function selectQqContact(id: string) {
@@ -4208,9 +4210,6 @@ async function deleteContactGroup(group: RemoteImContactGroup) {
       "remote_im_delete_contact_group",
       { input: { groupId: group.id } },
     );
-    if (selectedChannelId.value === channelId && isQq.value) {
-      for (const list of Object.values(qqLists.value)) if (list.group === group.id) list.group = "*";
-    }
     await refreshContacts();
     props.setStatusAction(
       t("config.remoteIm.contactGroupDeleted", { count: result.detachedContactCount }),

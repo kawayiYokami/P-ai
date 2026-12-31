@@ -1,5 +1,59 @@
 <template>
-  <div class="grid min-w-0 gap-3">
+  <div v-if="batchItems">
+    <div v-if="contacts.length" class="grid gap-2 border-t border-base-content/10 p-3">
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox checkbox-sm" :checked="checked.length === contacts.length" @change="ids = checked.length === contacts.length ? [] : contacts.map(row => row.id)" />{{ t(`config.remoteIm.qq.${scene}`) }} · {{ t('config.remoteIm.qq.selectAll') }}</label>
+      <div class="flex flex-wrap gap-3">
+        <label v-for="row in contacts" :key="row.id" class="flex items-center gap-1 text-xs"><input v-model="ids" class="checkbox checkbox-xs" type="checkbox" :value="row.id" />{{ name(row) }}</label>
+      </div>
+            <p class="text-xs break-words">{{ t('config.remoteIm.qq.targets', { count: checked.length }) }} {{ checked.map(name).join('、') }}</p>
+            <PaiSelect size="sm" :model-value="batchAction" :options="batchOptions" @update:model-value="batchAction = String($event)" />
+            <p v-if="batchAction === 'paste'" class="text-xs text-base-content/65">{{ t('config.remoteIm.qq.copyHint') }}</p>
+            <div class="flex flex-wrap justify-end gap-2">
+              <button type="button" class="btn btn-md btn-ghost" @click="emit('close')">{{ t('common.cancel') }}</button>
+              <button type="button" class="btn btn-md" :disabled="!checked.length || (batchAction === 'paste' && !canPaste)" data-qq="apply" @click="applyBatch">{{ t('config.remoteIm.qq.applyDraft') }}</button>
+            </div>
+    </div>
+  </div>
+  <div v-else class="min-w-0">
+    <div v-if="selected" class="qq-row cursor-pointer hover:bg-base-content/3" :data-qq-contact="selected.id" @click="toggle">
+      <span class="grid size-9 place-items-center rounded-full border border-base-content/12 bg-base-200 text-base-content/70">
+        <AppIcon :name="scene === 'guild' ? 'hash' : scene === 'group' ? 'users' : 'message-square'" class="size-4" />
+      </span>
+      <div class="flex min-w-0 items-center gap-2">
+        <button type="button" class="truncate text-sm font-medium" :aria-expanded="expanded" :title="name(selected)">{{ owner ? `[${owner}] ` : '' }}{{ name(selected) }}</button>
+        <span class="truncate text-xs opacity-55">{{ selected.remoteContactId }}</span>
+        <span class="badge badge-sm badge-ghost shrink-0">{{ t(`config.remoteIm.qq.${scene}`) }}</span>
+      </div>
+      <div class="flex items-center gap-1" @click.stop>
+        <input type="checkbox" class="toggle toggle-sm" data-qq="contact-enabled" :aria-label="t(`config.remoteIm.qq.${scene}Enable`)" :checked="qqEnabled(selected, override)" @change="patch({ enabled: !qqEnabled(selected, override) })" />
+        <button class="btn btn-xs btn-ghost btn-square" :title="t('config.remoteIm.viewLogs')" @click="emit('logs', selected.id)"><AppIcon name="scroll-text" class="size-3.5" /></button>
+        <button class="btn btn-xs btn-ghost btn-square" data-qq="copy" :title="t('config.remoteIm.qq.copy')" @click="copy"><AppIcon name="copy" class="size-3.5" /></button>
+        <button class="btn btn-xs btn-ghost btn-square" data-qq="paste" :disabled="!canPaste" :title="t('config.remoteIm.qq.paste')" @click="paste"><AppIcon name="clipboard-paste" class="size-3.5" /></button>
+        <button class="btn btn-xs btn-ghost btn-square" :aria-expanded="expanded" :aria-label="name(selected)" @click="toggle"><AppIcon name="chevron-down" class="size-4" :class="{ 'rotate-180': expanded }" /></button>
+      </div>
+      <div class="qq-pills flex flex-wrap items-center gap-1.5" @click.stop>
+        <span v-if="!active" class="text-xs opacity-60">{{ t('config.remoteIm.qq.paused') }}</span>
+        <button v-if="scene === 'guild'" @click="toggle">{{ override.boardIds?.length ? t('config.remoteIm.qq.boardCount', { count: override.boardIds.length }) : t('config.remoteIm.qq.pendingBoards') }}</button>
+        <select v-if="scene === 'group'" :value="override.activationMode || ''" :aria-label="t('config.remoteIm.qq.group')" @change="patch({ activationMode: ($event.target as HTMLSelectElement).value || undefined, activationKeywords: undefined })">
+          <option value="">{{ t(`config.remoteIm.qq.${draft.group.activationMode}`) }} · {{ t('config.remoteIm.qq.follow') }}</option>
+          <option v-for="mode in ['mention','always','keyword','never']" :key="mode" :disabled="!capabilities?.groupFullMessages && ['always','keyword'].includes(mode)" :value="mode">{{ t(`config.remoteIm.qq.${mode}`) }}</option>
+        </select>
+        <select v-if="scene !== 'private'" :value="override.replyMode || ''" :aria-label="t('config.remoteIm.qq.replyMode')" @change="setReply(($event.target as HTMLSelectElement).value)">
+          <option v-for="option in replyOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+        </select>
+        <button v-if="scene !== 'guild'" :disabled="!draft[scene].allowSendFiles" :title="!draft[scene].allowSendFiles ? t('config.remoteIm.qq.fileOff') : ''" @click="patch({ allowSendFiles: !(override.allowSendFiles ?? selected.allowSendFiles) })">{{ t(draft[scene].allowSendFiles && (override.allowSendFiles ?? selected.allowSendFiles) ? 'config.remoteIm.allowSendFiles' : 'config.remoteIm.qq.noFiles') }}</button>
+        <select :value="selected.groupId || ''" :aria-label="t('config.remoteIm.contactGroupLabel')" @change="emit('move', [selected.id], ($event.target as HTMLSelectElement).value)">
+          <option v-for="option in groupOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+        </select>
+      </div>
+    </div>
+    <p v-if="note" role="status" class="px-4 text-xs opacity-70">{{ note }}</p>
+    <div v-if="!selected || expanded" class="grid min-w-0 gap-3 border-t border-base-content/10 p-4">
+      <div v-if="selected" class="flex flex-wrap items-center gap-1">
+            <button v-if="scene === 'guild'" class="btn btn-md btn-ghost" type="button" data-qq="open" @click="emit('open', selected)">{{ t('config.remoteIm.qq.open') }}</button>
+                <button type="button" class="btn btn-md btn-ghost" data-qq="follow" @click="restoreDefaults">{{ t('config.remoteIm.qq.follow') }}</button>
+      </div>
+      <template v-else>
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
         <span class="truncate text-sm font-medium">{{ t(`config.remoteIm.qq.${scene}Defaults`) }}</span>
@@ -12,68 +66,8 @@
     </div>
     <p class="text-xs text-base-content/65">{{ t(`config.remoteIm.qq.${scene}Hint`) }}</p>
     <p v-if="!channel.enabled" class="text-xs text-base-content/65">{{ t('config.remoteIm.qq.disabled') }}</p>
+      </template>
     <p v-if="scene !== 'private'" class="text-xs font-medium">{{ capability }}</p>
-    <div class="grid min-w-0 items-start gap-3 @2xl/qq:grid-cols-[minmax(14rem,1fr)_minmax(0,2fr)]">
-      <div class="grid min-w-0 gap-2">
-        <button type="button" class="btn btn-md justify-start truncate" :class="!selected ? 'bg-base-100' : 'btn-ghost'"
-          data-qq="defaults" :aria-pressed="!selected" @click="select('')">
-          <AppIcon name="sliders-horizontal" class="size-4" />{{ t('config.remoteIm.qq.defaults') }}
-        </button>
-        <input v-model="list.query" class="input input-sm w-full" type="search" :placeholder="t(`config.remoteIm.qq.${scene}Search`)" :aria-label="t(`config.remoteIm.qq.${scene}Search`)" />
-        <div class="flex min-w-0 items-center gap-1">
-          <PaiSelect size="sm" class="min-w-0 flex-1" :model-value="list.group" :options="groupOptions" :aria-label="t('config.remoteIm.contactGroups')" @update:model-value="list.group = String($event)" />
-          <button class="btn btn-md btn-ghost btn-square" type="button" :title="t('config.remoteIm.contactGroupCreateTitle')" :aria-label="t('config.remoteIm.contactGroupCreateTitle')" @click="emit('addGroup')"><AppIcon name="plus" class="size-4" /></button>
-        </div>
-        <slot name="groupActions" :group="activeGroup" />
-        <div class="flex flex-wrap items-center justify-between gap-1">
-          <label class="flex items-center gap-2 text-xs">
-            <input type="checkbox" class="checkbox checkbox-sm" :disabled="!visible.length" :checked="allVisible" :indeterminate="someVisible && !allVisible" @change="toggleAll" />{{ t('config.remoteIm.qq.selectAll') }}
-          </label>
-          <button type="button" class="btn btn-ghost btn-md" :disabled="!list.checked.length" data-qq="batch" @click="batch = !batch">{{ t('config.remoteIm.batchSettings') }} ({{ list.checked.length }})</button>
-        </div>
-        <OverlayScrollArea class="max-h-56 @2xl/qq:max-h-96" scroller-class="max-h-56 @2xl/qq:max-h-96">
-          <div class="grid min-w-0 gap-1">
-            <div v-for="item in visible" :key="item.id" class="flex min-w-0 items-center gap-2 rounded-field px-2.5 py-1.5 hover:bg-base-300/60"
-              :class="{ 'bg-base-100': selected?.id === item.id && !batch }">
-              <input v-model="list.checked" type="checkbox" class="checkbox checkbox-sm" :value="item.id" :aria-label="name(item)" />
-              <button type="button" class="grid min-w-0 flex-1 gap-1 text-left" :data-qq-contact="item.id" :aria-pressed="selected?.id === item.id && !batch" @click="select(item.id)">
-                <span class="truncate text-sm font-medium" :title="name(item)">{{ name(item) }}</span>
-                <span class="truncate text-xs text-base-content/65">{{ summary(item) }}</span>
-              </button>
-            </div>
-          </div>
-        </OverlayScrollArea>
-        <p v-if="!visible.length" class="text-xs leading-relaxed text-base-content/65">{{ contacts.length ? t('config.remoteIm.contactsNoMatch') : t(`config.remoteIm.qq.${scene}Empty`) }}</p>
-      </div>
-      <div class="grid min-w-0 gap-3">
-        <ConfigGroup v-if="batch" :title="t('config.remoteIm.batchSettings')">
-          <div class="grid min-w-0 gap-3 py-3">
-            <p class="text-xs break-words">{{ t('config.remoteIm.qq.targets', { count: checked.length }) }} {{ checked.map(name).join('、') }}</p>
-            <PaiSelect size="sm" :model-value="batchAction" :options="batchOptions" @update:model-value="batchAction = String($event)" />
-            <p v-if="batchAction === 'paste'" class="text-xs text-base-content/65">{{ t('config.remoteIm.qq.copyHint') }}</p>
-            <div class="flex flex-wrap justify-end gap-2">
-              <button type="button" class="btn btn-md btn-ghost" @click="batch = false">{{ t('common.cancel') }}</button>
-              <button type="button" class="btn btn-md" :disabled="!checked.length || (batchAction === 'paste' && !canPaste)" data-qq="apply" @click="applyBatch">{{ t('config.remoteIm.qq.applyDraft') }}</button>
-            </div>
-          </div>
-        </ConfigGroup>
-        <ConfigGroup v-else :title="selected ? name(selected) : t('config.remoteIm.qq.defaults')">
-          <template #actions v-if="selected">
-            <button v-if="scene === 'guild'" class="btn btn-md btn-ghost" type="button" data-qq="open" @click="emit('open', selected)">{{ t('config.remoteIm.qq.open') }}</button>
-            <button class="btn btn-md btn-ghost btn-square" :title="t('config.remoteIm.viewLogs')" :aria-label="t('config.remoteIm.viewLogs')" type="button" @click="emit('logs', selected.id)"><AppIcon name="scroll-text" class="size-4" /></button>
-          </template>
-          <div class="grid min-w-0 gap-3 py-3">
-            <template v-if="selected">
-              <ConfigRowField :label="t(`config.remoteIm.qq.${scene}Enable`)">
-                <input type="checkbox" class="toggle toggle-sm" data-qq="contact-enabled" :aria-label="t(`config.remoteIm.qq.${scene}Enable`)" :checked="qqEnabled(selected, override)" @change="patch({ enabled: !qqEnabled(selected, override) })" />
-              </ConfigRowField>
-              <div class="flex flex-wrap items-center gap-1">
-                <button type="button" class="btn btn-md btn-ghost" data-qq="copy" :title="t('config.remoteIm.qq.copyHint')" @click="copy">{{ t('config.remoteIm.qq.copy') }}</button>
-                <button type="button" class="btn btn-md btn-ghost" data-qq="paste" :disabled="!canPaste" :title="t('config.remoteIm.qq.copyHint')" @click="paste">{{ t('config.remoteIm.qq.paste') }}</button>
-                <button type="button" class="btn btn-md btn-ghost" data-qq="follow" @click="restoreDefaults">{{ t('config.remoteIm.qq.follow') }}</button>
-              </div>
-              <p v-if="note" class="text-xs text-base-content/65" role="status">{{ note }}</p>
-            </template>
             <ConfigRowField :label="t(scene === 'guild' ? 'config.remoteIm.qq.owner' : 'config.remoteIm.processingAgent')" stacked>
               <AgentPersonaSelect :agent-id="selected ? override.agentId || '' : defaults.agentId" :personas="personas" :persona-avatar-url-map="avatars"
                 :api-providers="config.apiProviders" :expert-api-config-id="config.expertApiConfigId" :tool-review-api-config-id="config.toolReviewApiConfigId"
@@ -92,7 +86,7 @@
                 <input v-model="draft.private.mergeMessages" class="toggle toggle-sm" type="checkbox" :aria-label="t('config.remoteIm.qq.merge')" />
               </ConfigRowField>
             </template>
-            <PaiQqGroupOptions v-else-if="scene === 'group'" :channel="channel" :group="draft.group" :override="selected ? override : undefined" :full-messages="!!capabilities?.groupFullMessages" @patch="patch" />
+            <PaiQqGroupOptions v-else-if="scene === 'group'" :group="draft.group" :override="selected ? override : undefined" :full-messages="!!capabilities?.groupFullMessages" @patch="patch" />
             <PaiQqBoards v-else-if="selected" :key="selected.id" :contact-id="selected.id" :ids="override.boardIds || emptyIds" :active="active && qqEnabled(selected, override)" @change="patch({ boardIds: $event })" />
             <ConfigRowField v-if="scene !== 'guild'" :label="t(selected ? 'config.remoteIm.allowSendFiles' : 'config.remoteIm.qq.fileLimit')" :hint="selected && !draft[scene].allowSendFiles ? t('config.remoteIm.qq.fileOff') : ''">
               <input type="checkbox" class="toggle toggle-sm" :aria-label="t('config.remoteIm.allowSendFiles')" :checked="selected ? (override.allowSendFiles ?? selected.allowSendFiles) : draft[scene].allowSendFiles" :disabled="!!selected && !draft[scene].allowSendFiles" @change="setFiles" />
@@ -100,60 +94,51 @@
             <ConfigRowField v-if="scene !== 'private'" stacked :label="t(selected ? `config.remoteIm.qq.${scene}Tools` : 'config.remoteIm.qq.limit')" :hint="toolHint">
               <PaiSelect size="sm" :options="toolOptions" :model-value="selected ? override.toolAccess || 'read' : draft[scene].toolAccess" @update:model-value="setAccess" />
             </ConfigRowField>
-            <template v-if="selected">
-              <ConfigRowField stacked :label="t('config.remoteIm.contactGroupLabel')">
-                <PaiSelect size="sm" :model-value="selected.groupId || ''" :options="groupOptions.slice(1)" @update:model-value="emit('move', [selected.id], String($event))" />
-              </ConfigRowField>
-              <slot name="workspace" :item="selected" />
-            </template>
-          </div>
-        </ConfigGroup>
-      </div>
+      <slot v-if="selected" name="workspace" :item="selected" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AppConfig, PersonaProfile, QqContactOverride, QqSceneSettings, QqToolAccess, RemoteImChannelConfig, RemoteImContact, RemoteImContactGroup } from "../../../../../types/app";
 import AgentPersonaSelect from "../../../../shared/components/AgentPersonaSelect.vue";
 import AppIcon from "../../../../shared/components/AppIcon.vue";
 import PaiSelect from "../../../../shared/components/PaiSelect.vue";
-import OverlayScrollArea from "../../../../shared/components/OverlayScrollArea.vue";
-import ConfigGroup from "../../../components/ConfigGroup.vue";
 import ConfigRowField from "../../../components/ConfigRowField.vue";
 import PaiQqGroupOptions from "./PaiQqGroupOptions.vue";
 import PaiQqBoards from "./PaiQqBoards.vue";
 import { applyQqBatch, belongsToScene, canApplyQqPreferences, copyQqPreferences, effectiveAccess, qqEnabled,
-  type QqCapabilities, type QqClipboard, type QqListState, type QqScene } from "./qq-scenes";
+  type QqCapabilities, type QqClipboard, type QqScene } from "./qq-scenes";
 
 const props = defineProps<{
   scene: QqScene; channel: RemoteImChannelConfig; config: AppConfig; draft: QqSceneSettings;
-  list: QqListState; items: RemoteImContact[]; groups: RemoteImContactGroup[];
+  item?: RemoteImContact; expanded?: boolean; batchItems?: RemoteImContact[]; items: RemoteImContact[]; groups: RemoteImContactGroup[];
   personas: PersonaProfile[]; avatars: Record<string, string>; capabilities: QqCapabilities | null;
   clipboard: QqClipboard | null; name: (item: RemoteImContact) => string;
 }>();
 const emit = defineEmits<{
   'update:clipboard': [value: QqClipboard]; select: [id: string]; move: [ids: string[], group: string];
-  addGroup: []; logs: [id: string]; open: [contact: RemoteImContact];
+  close: []; logs: [id: string]; open: [contact: RemoteImContact];
 }>();
 const { t } = useI18n();
 const emptyIds: string[] = [];
 const note = ref("");
-const batch = ref(false);
+const ids = ref<string[]>([]);
 const batchAction = ref("enable");
 const defaults = computed(() => props.draft[props.scene]);
-const contacts = computed(() => props.items.filter((item) => belongsToScene(item, props.channel.id, props.scene)));
+const contacts = computed(() => (props.batchItems ?? props.items).filter((item) => belongsToScene(item, props.channel.id, props.scene)));
 const active = computed(() => props.channel.enabled && defaults.value.enabled);
 const enabledCount = computed(() => active.value ? contacts.value.filter((item) => qqEnabled(item, defaults.value.contacts[item.id])).length : 0);
-const selected = computed(() => contacts.value.find((item) => item.id === props.list.selectedId));
+const selected = computed(() => props.item);
+function toggle() { emit("select", props.expanded ? "" : props.item?.id || ""); }
+const owner = computed(() => props.personas.find(persona => persona.id === (override.value.agentId || defaults.value.agentId))?.name);
 const override = computed<QqContactOverride>(() => selected.value && defaults.value.contacts[selected.value.id] || {});
 const groupOptions = computed(() => [
-  { value: "*", label: t("config.remoteIm.qq.allGroups") }, { value: "", label: t("config.remoteIm.contactGroupUngrouped") },
+  { value: "", label: t("config.remoteIm.contactGroupUngrouped") },
   ...props.groups.map((group) => ({ value: group.id, label: group.name })),
 ]);
-const activeGroup = computed(() => props.groups.find((group) => group.id === props.list.group));
 const capability = computed(() => {
   if (!props.capabilities) return t("config.remoteIm.qq.unknown");
   if (props.scene === "group") return t(props.capabilities.groupFullMessages ? "config.remoteIm.qq.full" : "config.remoteIm.qq.limited");
@@ -163,19 +148,8 @@ const agentPlaceholder = computed(() => {
   const name = props.personas.find((item) => item.id === defaults.value.agentId)?.name || t("config.remoteIm.processingAgentDefault");
   return selected.value ? t("config.remoteIm.qq.inherit", { name }) : t("config.remoteIm.processingAgentDefault");
 });
-const visible = computed(() => {
-  const query = props.list.query.toLocaleLowerCase().trim();
-  return contacts.value.filter((item) => {
-    if (props.list.group !== "*" && (item.groupId || "") !== props.list.group) return false;
-    const id = defaults.value.contacts[item.id]?.agentId || defaults.value.agentId;
-    const agent = props.personas.find((persona) => persona.id === id)?.name;
-    return [props.name(item), item.remoteContactName, item.remoteContactId, agent].some((part) => part?.toLocaleLowerCase().includes(query));
-  });
-});
-const checked = computed(() => contacts.value.filter((item) => props.list.checked.includes(item.id)));
-const someVisible = computed(() => visible.value.some((item) => props.list.checked.includes(item.id)));
-const allVisible = computed(() => !!visible.value.length && visible.value.every((item) => props.list.checked.includes(item.id)));
-const canPaste = computed(() => canApplyQqPreferences(props.clipboard, props.channel.id, props.scene, contacts.value));
+const checked = computed(() => contacts.value.filter(item => ids.value.includes(item.id)));
+const canPaste = computed(() => canApplyQqPreferences(props.clipboard, props.channel.id, props.scene, props.items));
 const batchOptions = computed(() => [
   { value: "enable", label: t("config.remoteIm.qq.enable") }, { value: "disable", label: t("config.remoteIm.qq.disable") },
   { value: "follow", label: t("config.remoteIm.qq.follow") }, { value: "paste", label: t("config.remoteIm.qq.paste"), disabled: !canPaste.value },
@@ -201,24 +175,6 @@ const toolHint = computed(() => {
   const level = active.value && qqEnabled(selected.value, override.value) ? effectiveAccess(limit.value, override.value.toolAccess) : "off";
   return t("config.remoteIm.qq.effective", { level: t(`config.remoteIm.qq.${level}`) });
 });
-function summary(item: RemoteImContact) {
-  const record = defaults.value.contacts[item.id];
-  if (!qqEnabled(item, record)) return t("config.remoteIm.qq.offline");
-  if (!active.value) return t("config.remoteIm.qq.paused");
-  if (props.scene === "guild") return record?.boardIds?.length ? t("config.remoteIm.qq.boardCount", { count: record.boardIds.length }) : t("config.remoteIm.qq.pendingBoards");
-  if (props.scene === "group") return t(`config.remoteIm.qq.${record?.activationMode || props.draft.group.activationMode}`);
-  return t("config.remoteIm.qq.direct");
-}
-function select(id: string) {
-  batch.value = false;
-  note.value = "";
-  props.list.selectedId = id;
-}
-watch(() => selected.value?.id, (id) => emit("select", id || ""), { immediate: true });
-function toggleAll() {
-  const ids = new Set(visible.value.map((item) => item.id));
-  props.list.checked = allVisible.value ? props.list.checked.filter((id) => !ids.has(id)) : [...new Set([...props.list.checked, ...ids])];
-}
 function patch(values: QqContactOverride) {
   if (!selected.value) return;
   const next = { ...override.value, ...values };
@@ -265,9 +221,21 @@ function applyBatch() {
   const values: QqContactOverride | undefined = action === "paste" ? (canPaste.value ? props.clipboard?.patch : undefined)
     : action === "follow" ? followPatch() : action === "filesOn" || action === "filesOff" ? { allowSendFiles: action === "filesOn" }
     : { enabled: action === "enable" };
-  if (!values || !applyQqBatch(props.channel.id, props.scene, contacts.value, props.list.checked, props.draft, values)) return;
-  batch.value = false;
-  props.list.checked = [];
+  if (!values || !applyQqBatch(props.channel.id, props.scene, contacts.value, ids.value, props.draft, values)) return;
+  emit("close");
+  ids.value = [];
   note.value = t("config.remoteIm.qq.applied");
 }
 </script>
+
+<style scoped>
+.qq-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:4px 12px; padding:10px 16px; }
+.qq-row > span { grid-row:span 2; }
+.qq-pills { grid-column:2/-1; }
+.qq-pills > :is(select,button) { field-sizing:content; max-width:100%; height:23px; font-size:12px; padding-inline:6px; border-radius:6px; border:1px solid color-mix(in srgb,currentColor 15%,transparent); background:var(--color-base-100); cursor:pointer; }
+.qq-pills > :disabled { opacity:.6; cursor:default; }
+@container (max-width: 30rem) {
+  .qq-row { grid-template-columns:auto minmax(0,1fr); padding:10px; gap:6px; }
+  .qq-pills { grid-column:1/-1; }
+}
+</style>

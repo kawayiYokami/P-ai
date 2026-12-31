@@ -1362,7 +1362,6 @@
         "offline": "Not enabled",
         "boardCount": "{count} channels enabled",
         "pendingBoards": "Select channels",
-        "direct": "Reply directly",
         "boards": "Channels",
         "boardHint": "Replies require a mention in an enabled text channel. Local management is independent.",
         "boardError": "Could not load channels. Check the connection and refresh.",

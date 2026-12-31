@@ -65,12 +65,10 @@ describe("QQ 独立接管设置", () => {
     expect(effectiveAccess("off", "read")).toBe("off");
     expect(effectiveAccess("manage", "manage")).toBe("manage");
   });
-  it("切页保留查询、选择与草稿，保存并回读只发布一个场景", async () => {
+  it("保留各类草稿，保存并回读只发布一个场景", async () => {
     const current = ref(robot("a"));
     const persist = vi.fn(() => true);
     const editor = useQqSceneDrafts(current, persist);
-    editor.lists.value.private.query = "青";
-    editor.lists.value.guild.selectedId = "s";
     editor.draft.value.private.agentId = "p";
     editor.draft.value.group.behavior.patienceSeconds = 45;
     editor.draft.value.guild.contacts.s = { enabled: true, boardIds: ["101"] };
@@ -82,11 +80,8 @@ describe("QQ 独立接管设置", () => {
     expect(reload.draft.value.guild).toEqual(editor.draft.value.guild);
     expect(reload.draft.value.private.agentId).toBe("");
     expect(reload.draft.value.group).toEqual(createQqSceneSettings().group);
-    expect(editor.lists.value.private.query).toBe("青");
-    expect(editor.lists.value.guild.selectedId).toBe("s");
     current.value = robot("b");
     await nextTick();
-    expect(editor.lists.value.private.query).toBe("");
     expect(editor.dirty.value).toEqual([]);
   });
   it("异步保存成功后即使切走也不回滚已落盘的场景，新的机器人仍保有自己的配置", async () => {

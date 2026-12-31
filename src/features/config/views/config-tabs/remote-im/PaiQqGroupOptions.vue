@@ -6,20 +6,16 @@
   <ConfigRowField stacked :label="t('config.remoteIm.responseStrategy')">
     <PaiSelect size="sm" :model-value="override ? override.responseStrategy || '' : group.responseStrategy" :options="strategies" @update:model-value="changeStrategy" />
   </ConfigRowField>
-  <div v-if="!override" class="flex flex-wrap items-center gap-2">
-    <ChannelBehaviorSettingsModal :channel="channel" :qq-group-behavior="group.behavior" :full-messages="fullMessages" :save-config-action="noSave" :set-status-action="noSave" @apply-group="group.behavior = $event" />
-  </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import type { QqContactOverride, QqGroupSettings, RemoteImChannelConfig } from "../../../../../types/app";
+import type { QqContactOverride, QqGroupSettings } from "../../../../../types/app";
 import PaiSelect from "../../../../shared/components/PaiSelect.vue";
 import ConfigRowField from "../../../components/ConfigRowField.vue";
-import ChannelBehaviorSettingsModal from "./ChannelBehaviorSettingsModal.vue";
 import { parseActivationKeywords } from "./helpers";
-const props = defineProps<{ group: QqGroupSettings; override?: QqContactOverride; channel: RemoteImChannelConfig; fullMessages: boolean }>();
+const props = defineProps<{ group: QqGroupSettings; override?: QqContactOverride; fullMessages: boolean }>();
 const emit = defineEmits<{ patch: [value: QqContactOverride] }>();
 const { t } = useI18n();
 const mode = computed(() => props.override?.activationMode || props.group.activationMode);
@@ -53,5 +49,4 @@ function changeStrategy(value: string | number) {
   if (props.override) emit("patch", { responseStrategy: String(value) || undefined });
   else props.group.responseStrategy = String(value);
 }
-function noSave() { return false; }
 </script>

@@ -1362,7 +1362,6 @@
         "offline": "不接管",
         "boardCount": "接管 {count} 个子频道",
         "pendingBoards": "待选择子频道",
-        "direct": "直接回复",
         "boards": "子频道",
         "boardHint": "仅在选中的文字子频道被提及时回复。关闭所有子频道不影响本机管理授权。",
         "boardError": "无法加载子频道，请检查连接后刷新。",

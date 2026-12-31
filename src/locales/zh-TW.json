@@ -1362,7 +1362,6 @@
         "offline": "不接管",
         "boardCount": "接管 {count} 個子頻道",
         "pendingBoards": "待選擇子頻道",
-        "direct": "直接回覆",
         "boards": "子頻道",
         "boardHint": "只在選取的文字子頻道被提及時回覆。關閉所有子頻道不影響本機管理授權。",
         "boardError": "無法載入子頻道，請檢查連線後重新整理。",

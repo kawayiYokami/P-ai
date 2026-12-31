@@ -8,7 +8,6 @@ export type QqScene = typeof qqSceneKeys[number];
 export type QqCapabilities = { guildSubscribed: boolean; groupFullMessages: boolean };
 export type QqBoard = { id: string; name: string; kind: number };
 export type QqClipboard = { channelId: string; scene: QqScene; sourceId: string; patch: QqContactOverride };
-export type QqListState = { query: string; group: string; selectedId: string; checked: string[] };
 export const remoteImTransport: InjectionKey<{
   invoke: typeof invokeTauri;
   openConversation: (conversationId: string, contactId: string) => Promise<void>;
@@ -67,14 +66,9 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
 
-function newList(): QqListState {
-  return { query: "", group: "*", selectedId: "", checked: [] };
-}
-
 export function useQqSceneDrafts(channel: Ref<RemoteImChannelConfig | null | undefined>, saveConfig: () => boolean | Promise<boolean>) {
   const draft = ref(createQqSceneSettings());
   const saved = ref(createQqSceneSettings());
-  const lists = ref({ private: newList(), group: newList(), guild: newList() });
   const clipboard = ref<QqClipboard | null>(null);
   const busy = ref(false);
   const dirty = computed(() => qqSceneKeys.filter((key) => JSON.stringify(saved.value[key]) !== JSON.stringify(draft.value[key])));
@@ -85,7 +79,6 @@ export function useQqSceneDrafts(channel: Ref<RemoteImChannelConfig | null | und
   }
   watch(() => channel.value?.platform === "qq_official" ? channel.value.id : null, () => {
     reset();
-    lists.value = { private: newList(), group: newList(), guild: newList() };
     clipboard.value = null;
   }, { immediate: true });
 
@@ -109,5 +102,5 @@ export function useQqSceneDrafts(channel: Ref<RemoteImChannelConfig | null | und
       busy.value = false;
     }
   }
-  return { draft, lists, clipboard, dirty, busy, saved, reset, save };
+  return { draft, clipboard, dirty, busy, saved, reset, save };
 }
