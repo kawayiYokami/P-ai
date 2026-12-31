@@ -1,7 +1,15 @@
 import { computed } from "vue";
-import type { ChatConversationOverviewItem } from "../../../types/app";
+import type { ChatConversationOverviewItem, ChildConversationSummary } from "../../../types/app";
+import { conversationRuntimeBusy } from "../utils/conversation-item-display";
 
 export function useChatConversationItemsDerivedState(bindings: Record<string, any>) {
+  function runningChildCount(children: ChildConversationSummary[] = []) {
+    const live = bindings.sideConversationRuntimeMap?.value;
+    return children.filter((child) => conversationRuntimeBusy(
+      live?.[child.conversationId] ?? child.runtimeState,
+    )).length;
+  }
+
   const CONVERSATION_COLORS = [
     "primary",
     "warning",
@@ -54,6 +62,8 @@ export function useChatConversationItemsDerivedState(bindings: Record<string, an
         isPinned: !!item.isPinned,
         isDraft: !!item.isDraft,
         pinIndex: Number.isFinite(Number(item.pinIndex)) ? Number(item.pinIndex) : undefined,
+        runningChildCount: runningChildCount(item.childConversations),
+        runningDelegateCount: item.runningDelegateCount ?? 0,
         runtimeState: localRuntimeState || item.runtimeState,
         currentTodo: String(item.currentTodo || "").trim(),
         autoPushRemoteContactId: String(item.autoPushRemoteContactId || "").trim() || undefined,
@@ -102,6 +112,8 @@ export function useChatConversationItemsDerivedState(bindings: Record<string, an
       remotePlatform: String(item.platform || "").trim() || undefined,
       remoteContactType: String(item.remoteContactType || "").trim() || undefined,
       teamMemberCount: Number(item.teamMemberCount || 0),
+      runningDelegateCount: item.runningDelegateCount ?? 0,
+      runningChildCount: runningChildCount(item.childConversations),
       teamMembers: Array.isArray(item.teamMembers) ? item.teamMembers : [],
       channelId: String(item.channelId || item.channel_id || "").trim() || undefined,
       channelName: String(item.channelName || item.channel_name || "").trim() || undefined,

@@ -1,3 +1,8 @@
+enum OverviewReadScope {
+    Foreground,
+    ItemBroadcast,
+}
+
 impl ConversationServiceV2 {
     fn rename_conversation(
         &self,
@@ -335,6 +340,26 @@ impl ConversationServiceV2 {
         state: &AppState,
         conversation_ids: &[String],
     ) -> Result<Vec<Option<UnarchivedConversationSummary>>, String> {
+        self.read_scoped_summaries(state, conversation_ids, OverviewReadScope::Foreground)
+    }
+
+    fn read_overview_broadcast_item(
+        &self,
+        state: &AppState,
+        conversation_id: &str,
+    ) -> Result<Option<UnarchivedConversationSummary>, String> {
+        let mut items = self.read_scoped_summaries(
+            state, &[conversation_id.to_owned()], OverviewReadScope::ItemBroadcast,
+        )?;
+        Ok(items.pop().flatten())
+    }
+
+    fn read_scoped_summaries(
+        &self,
+        state: &AppState,
+        conversation_ids: &[String],
+        scope: OverviewReadScope,
+    ) -> Result<Vec<Option<UnarchivedConversationSummary>>, String> {
         let mut summaries: Vec<Option<UnarchivedConversationSummary>> =
             vec![None; conversation_ids.len()];
         // ① 持锁只做「读元数据 + 过滤」：这一段跑的是内存与已缓存快照，不开问题库、不开看板库。
@@ -383,9 +408,12 @@ impl ConversationServiceV2 {
                     };
                 let is_side_chat =
                     conversation_meta.conversation_kind.trim() == CONVERSATION_KIND_SIDE_CHAT;
-                if (!visible_ids.contains(normalized_conversation_id) && !is_side_chat)
-                    || !self.conversation_meta_is_unarchived_meta_view(&conversation_meta)
-                    || (!conversation_meta.visible_in_foreground_lists && !is_side_chat)
+                // 联系人由独立列表加载，只允许单项通知同步其运行状态。
+                let remote_update = matches!(scope, OverviewReadScope::ItemBroadcast)
+                    && conversation_meta.conversation_kind.trim() == CONVERSATION_KIND_REMOTE_IM_CONTACT;
+                if !self.conversation_meta_is_unarchived_meta_view(&conversation_meta)
+                    || (!is_side_chat && !remote_update && (!visible_ids.contains(normalized_conversation_id)
+                        || !conversation_meta.visible_in_foreground_lists))
                 {
                     metas.push(None);
                     continue;

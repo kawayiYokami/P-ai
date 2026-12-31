@@ -39,7 +39,15 @@ describe("applyConversationOverviewItemUpdated", () => {
     };
     const { applyConversationOverviewItemUpdated } = useChatConversationSync(bindings);
     applyConversationOverviewItemUpdated({ conversation: { ...overviewItem("remote", "2026-08-09T12:00:00"), conversationKind: "remote_im_contact", automationCount: 2 } });
-    expect(bindings.remoteImContactConversations.value[0]).toEqual({ conversationId: "remote", contactId: "contact", automationCount: 2, title: "联系人" });
+    for (const runningDelegateCount of [0, 2, 1, 0]) {
+      applyConversationOverviewItemUpdated({ conversation: {
+        ...overviewItem("remote", "2026-08-09T12:00:00"), conversationKind: "remote_im_contact",
+        automationCount: 2, runningDelegateCount,
+      } });
+      expect(bindings.remoteImContactConversations.value[0]).toEqual({
+        conversationId: "remote", contactId: "contact", automationCount: 2, title: "联系人", runningDelegateCount,
+      });
+    }
     expect(bindings.unarchivedConversations.value).toEqual([]);
   });
   it("排序键未变化时原位替换目标项，不重排整个列表", () => {

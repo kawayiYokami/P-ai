@@ -9092,6 +9092,36 @@
             state_read_conversation_cached(&state, "conversation-contact-old")
                 .expect("read rebound conversation");
         assert_eq!(updated_conversation.agent_id, SUPPORT_AGENT_ID);
+        assert_eq!(items[0].running_delegate_count, 0);
+        let delegate = delegate_store_create_delegate(&state.data_path, &DelegateCreateInput {
+            kind: "remote_im_reply".into(),
+            conversation_id: conversation.id.clone(),
+            parent_delegate_id: None,
+            source_agent_id: SUPPORT_AGENT_ID.into(),
+            target_agent_id: SUPPORT_AGENT_ID.into(),
+            title: "远程应答".into(),
+            why: "验证联系人侧栏".into(),
+            goal: "同步委托计数".into(),
+            todo: "应答".into(),
+            prompt: String::new(),
+            notify_assistant_when_done: false,
+            call_stack: Vec::new(),
+        }).expect("创建应答委托");
+        let id = delegate_runtime_thread_create(&state, &delegate, None, None, None)
+            .expect("启动委托");
+        let check_count = |expected: usize| {
+            let list = conversation_service_v2().list_remote_im_contact_conversations(&state)
+                .expect("读取联系人列表");
+            assert_eq!(list[0].running_delegate_count, expected);
+            assert!(conversation_service_v2().read_unarchived_conversation_summary(&state, &conversation.id)
+                .expect("读取本地列表").is_none());
+            let summary = conversation_service_v2().read_overview_broadcast_item(&state, &conversation.id)
+                .expect("读取推送概览").expect("联系人应有单项概览");
+            assert_eq!(summary.running_delegate_count, expected);
+        };
+        check_count(1);
+        delegate_runtime_thread_archive(&state, &id, &now_iso()).expect("归档委托");
+        check_count(0);
     }
 
     #[tokio::test]

@@ -111,6 +111,7 @@ export function conversationNeedsRecentAttention(
   if (conversationRowHasAbnormalState(item, _activeConversationId, pipelineStatus, pendingApproval)) return true;
   if (pipelineStatus === "busy" || pipelineStatus === "success") return true;
   if (conversationRuntimeBusy(item.runtimeState)) return true;
+  if ((item.runningChildCount ?? 0) > 0 || (item.runningDelegateCount ?? 0) > 0) return true;
   return item.backgroundStatus === "completed" || item.backgroundStatus === "failed";
 }
 

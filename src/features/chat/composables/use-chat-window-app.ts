@@ -418,6 +418,7 @@ export function useChatWindowApp() {
     unarchivedConversations,
     remoteImContactConversations,
     backgroundConversationBadgeMap,
+    sideConversationRuntimeMap,
     allMessages,
     foregroundTailLatestReady,
     status,

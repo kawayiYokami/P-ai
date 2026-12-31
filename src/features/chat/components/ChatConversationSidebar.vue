@@ -861,7 +861,6 @@ import {
   type ConversationSectionOrderState,
   type ConversationSidebarTab,
 } from "../utils/conversation-sections";
-import { conversationNeedsRecentAttention } from "../utils/conversation-item-display";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import ChatConversationFloatingScroll from "./ChatConversationFloatingScroll.vue";
 import PaiTimerSidebarPanel from "./PaiTimerSidebarPanel.vue";
@@ -1207,20 +1206,9 @@ const recentExpansionCandidateItems = computed(() => {
   return recentCandidateItemsForTab(props.items, tab, { activeConversationId: props.activeConversationId });
 });
 
-// 当前会话及需关注的会话不参与折叠，避免旧会话的异常状态被分页隐藏。
-const recentInitialItems = computed(() =>
-  allRecentCandidateItems.value.filter((item, index) => {
-    const id = item.conversationId;
-    return index < CONVERSATION_SECTION_MIN_VISIBLE
-      || id === props.activeConversationId
-      || conversationNeedsRecentAttention(
-        item,
-        props.activeConversationId,
-        conversationStatusById.value[id],
-        props.pendingApprovalConversationIds?.has(id),
-      );
-  }),
-);
+// 初始 = 时间窗口内全部会话（含当前与需关注会话），不按条数截断；
+// 窗口外旧会话才算「更多」，每次追加 5 条。
+const recentInitialItems = computed(() => allRecentCandidateItems.value);
 const recentFoldableItems = computed(() => {
   const initialIds = new Set(recentInitialItems.value.map((item) => item.conversationId));
   return recentExpansionCandidateItems.value.filter((item) => !initialIds.has(item.conversationId));
@@ -1231,10 +1219,10 @@ const recentExtraCount = computed(() =>
 const recentExpandedCount = computed(() => Math.min(recentExtraCount.value, recentFoldableItems.value.length));
 const recentHiddenCount = computed(() => recentFoldableItems.value.length - recentExpandedCount.value);
 const recentLoadMoreStep = computed(() => Math.min(RECENT_CONVERSATION_LOAD_MORE_STEP, recentHiddenCount.value));
-const recentVisibleItems = computed(() => {
-  const hiddenIds = new Set(recentFoldableItems.value.slice(recentExpandedCount.value).map((item) => item.conversationId));
-  return recentExpansionCandidateItems.value.filter((item) => !hiddenIds.has(item.conversationId));
-});
+const recentVisibleItems = computed(() => [
+  ...recentInitialItems.value,
+  ...recentFoldableItems.value.slice(0, recentExpandedCount.value),
+]);
 
 function loadMoreRecentConversations() {
   const tab = activeConversationTab.value;

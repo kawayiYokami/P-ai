@@ -59,6 +59,8 @@ struct UnarchivedConversationSummary {
     child_conversation_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     child_conversations: Vec<ChildConversationSummary>,
+    #[serde(default)]
+    running_delegate_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent_conversation_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -628,6 +630,21 @@ fn build_unarchived_conversation_summary_from_meta_view(
     conversation_meta: &ConversationMetaView,
     current_viewer_id: Option<&str>,
 ) -> Result<UnarchivedConversationSummary, String> {
+    // 群聊会话存在，秘书子会话就必须存在：装配前先把它建/查出来。
+    // `side_chat_persist_record` 会把新子会话 push 进父会话元数据，所以装列表必须用刷新后的
+    // 那份 meta，不能用进来时的旧拷贝——否则本次装配照样缺秘书磁贴。
+    // 建不出来就往上报，不跳过：磁贴缺失不许被静默吞掉。
+    let ensured_meta = remote_im_group_contact_by_conversation(state, conversation_meta)?
+        .map(|contact| -> Result<ConversationMetaView, String> {
+            remote_im_resolve_or_create_secretary_conversation(
+                state,
+                conversation_meta.id.trim(),
+                &contact,
+            )?;
+            conversation_service_v2().get_conversation_meta(state, conversation_meta.id.trim())
+        })
+        .transpose()?;
+    let conversation_meta = ensured_meta.as_ref().unwrap_or(conversation_meta);
     // 单条路径：本次只构建一个概览，复用会话与现开等价，直接给一个临时会话即可。
     let mut kanban = crate::kanban::KanbanSession::new();
     build_unarchived_conversation_summary_with_kanban(
@@ -774,6 +791,20 @@ pub(crate) fn build_child_conversation_summaries(
         .collect()
 }
 
+fn conversation_running_delegate_count(
+    state: &AppState,
+    conversation_id: &str,
+    children: &[ChildConversationSummary],
+) -> usize {
+    let Ok(threads) = state.delegate_runtime_threads.lock() else {
+        return 0;
+    };
+    threads.values().filter(|thread| {
+        thread.root_conversation_id == conversation_id
+            || children.iter().any(|child| child.conversation_id == thread.root_conversation_id)
+    }).count()
+}
+
 /// 构建概览项。看板读取走调用方传进来的会话，批量路径据此在整批里同一块板只读一次；
 /// 人格外部绑定同理走 `live_bindings`，整批只扫一次目录。
 fn build_unarchived_conversation_summary_with_kanban(
@@ -785,21 +816,7 @@ fn build_unarchived_conversation_summary_with_kanban(
     kanban: &mut crate::kanban::KanbanSession,
     live_bindings: &LiveExternalBindings,
 ) -> Result<UnarchivedConversationSummary, String> {
-    // 群聊会话存在，秘书子会话就必须存在：装配前先把它建/查出来。
-    // `side_chat_persist_record` 会把新子会话 push 进父会话元数据，所以装列表必须用刷新后的
-    // 那份 meta，不能用进来时的旧拷贝——否则本次装配照样缺秘书磁贴。
-    // 建不出来就往上报，不跳过：磁贴缺失不许被静默吞掉。
-    let ensured_meta = remote_im_group_contact_by_conversation(state, conversation_meta)?
-        .map(|contact| -> Result<ConversationMetaView, String> {
-            remote_im_resolve_or_create_secretary_conversation(
-                state,
-                conversation_meta.id.trim(),
-                &contact,
-            )?;
-            conversation_service_v2().get_conversation_meta(state, conversation_meta.id.trim())
-        })
-        .transpose()?;
-    let conversation_meta = ensured_meta.as_ref().unwrap_or(conversation_meta);
+    // 秘书创建时持锁推送父会话，广播装配只读已有元数据，不能再次获取联系人锁。
     let conversation_id = conversation_meta.id.trim();
     let question_count = conversation_meta.questions.len();
     let is_system_notification_conversation = conversation_id == main_conversation_id
@@ -858,6 +875,9 @@ fn build_unarchived_conversation_summary_with_kanban(
         automation_count: conversation_automation_count(conversation_id)?,
         agent_id: conversation_meta.agent_id.clone(),
         conversation_kind: conversation_meta.conversation_kind.clone(),
+        running_delegate_count: conversation_running_delegate_count(
+            state, &conversation_meta.id, &child_conversations,
+        ),
         child_conversation_ids,
         child_conversations,
         parent_conversation_id: conversation_meta
@@ -1769,7 +1789,7 @@ fn emit_unarchived_conversation_overview_item_updated_from_state(
     conversation_id: &str,
 ) -> Result<bool, String> {
     let Some(conversation) = conversation_service_v2()
-        .read_unarchived_conversation_summary(state, conversation_id)?
+        .read_overview_broadcast_item(state, conversation_id)?
     else {
         overview_register_missing_item(conversation_id);
         return Ok(false);
@@ -1784,7 +1804,7 @@ fn emit_unarchived_conversation_overview_item_updated_from_state(
             return Ok(true);
         };
         let Some(owner) = conversation_service_v2()
-            .read_unarchived_conversation_summary(state, &owner_id)?
+            .read_overview_broadcast_item(state, &owner_id)?
         else {
             return Ok(true);
         };

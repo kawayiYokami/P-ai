@@ -118,6 +118,8 @@
         {{ displayTitle }}
       </span>
 
+      <span v-if="backgroundLabel && !editing" role="status" :aria-label="backgroundLabel" :title="backgroundLabel"
+        class="inline-block size-3 shrink-0 rounded-full border-2 border-info border-r-transparent motion-safe:animate-spin"></span>
       <!-- 折叠按钮：紧跟标题后，无子项时占位隐藏 -->
       <button
         v-if="props.hasChildren && !editing"
@@ -302,6 +304,8 @@
               >
                 {{ displayTitle }}
               </div>
+              <span v-if="backgroundLabel && !editing" role="status" :aria-label="backgroundLabel" :title="backgroundLabel"
+                class="inline-block size-3 shrink-0 rounded-full border-2 border-info border-r-transparent motion-safe:animate-spin"></span>
             </div>
             <div class="flex shrink-0 items-center gap-1 pr-1">
               <span class="conversation-time-label text-xs text-base-content/60">
@@ -577,6 +581,14 @@ const pipelineStatus = computed(() =>
   props.pipelineStatusById?.[itemId.value] || "",
 );
 
+const backgroundLabel = computed(() => {
+  const { runningChildCount = 0, runningDelegateCount = 0 } = props.item;
+  return [
+    runningChildCount > 0 && t("chat.runningChildren", { n: runningChildCount }),
+    runningDelegateCount > 0 && t("chat.runningDelegates", { n: runningDelegateCount }),
+  ].filter(Boolean).join(" · ");
+});
+
 const busy = computed(() =>
   pipelineStatus.value === "busy" || conversationRuntimeBusy(props.item.runtimeState),
 );
@@ -630,11 +642,12 @@ const isTypingHeadline = computed(() => busy.value && !busySpecialStateText.valu
 
 /** 有真实摘要才把双行撑出来：没有可读内容的行保持单行 */
 const hasPreviewLine = computed(
-  () => busy.value || normalizedPreviewMessages.value.some(hasVisiblePreview),
+  () => busy.value || !!backgroundLabel.value || normalizedPreviewMessages.value.some(hasVisiblePreview),
 );
 
 const latestPreviewLine = computed(() => {
   if (busy.value) return busyHeadline.value;
+  if (backgroundLabel.value) return backgroundLabel.value;
   const previews = normalizedPreviewMessages.value;
   const latestPreview = [...previews].reverse().find(hasVisiblePreview);
   if (!latestPreview) return t("chat.conversationNoPreview");
@@ -910,7 +923,7 @@ const showSummaryLine = computed(() =>
     avatarVisible: props.avatarVisible,
     showSummaryRow: props.showSummaryRow,
     streamingSummaryRow: props.streamingSummaryRow,
-    running: busy.value,
+    running: busy.value || !!backgroundLabel.value,
     abnormal: rowHasAbnormalState.value,
   }),
 );

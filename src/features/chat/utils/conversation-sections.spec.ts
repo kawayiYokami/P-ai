@@ -718,6 +718,18 @@ describe("「最近」超级区块按 tab 取候选与记账", () => {
       .toEqual(["local-1"]);
   });
 
+  it.each(["runningChildCount", "runningDelegateCount"] as const)("窗口外联系人仅在 %s 非零时保留", (key) => {
+    const row = item({ conversationId: "old", kind: "remote_im_contact", lastMessageAt: "2026-11-28T06:00:00Z" });
+    const recent = () => recentCandidateItemsForTab([row], "contact", {
+      activeHours: 24, nowMs: Date.parse("2026-11-29T12:00:00Z"),
+    });
+    expect(recent()).toHaveLength(0);
+    row[key] = 1;
+    expect(recent()).toEqual([row]);
+    row[key] = 0;
+    expect(recent()).toHaveLength(0);
+  });
+
   it("时间窗口是真过滤：候选里只有窗口内的会话，切窗口改变集合", () => {
     const now = Date.parse("2026-11-29T12:00:00Z");
     const items = [

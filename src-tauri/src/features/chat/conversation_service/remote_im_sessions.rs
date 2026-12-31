@@ -266,6 +266,9 @@ impl ConversationServiceV2 {
             } else {
                 Vec::new()
             };
+            let running_delegate_count = conversation_running_delegate_count(
+                state, &conversation_id, &child_conversations,
+            );
             let summary = if let Some(meta) = message_store::chat_store_read_meta(&store_paths)? {
                 let current_store_status = message_store::chat_store_read_status(&store_paths)?
                     .ok_or_else(|| format!("联系人会话缺少消息存储状态：{conversation_id}"))?;
@@ -273,6 +276,7 @@ impl ConversationServiceV2 {
                     .read_remote_im_contact_preview_messages(state, &conversation_id, 2)
                     .unwrap_or_default();
                 Some(RemoteImContactConversationSummary {
+                    running_delegate_count,
                     automation_count: conversation_automation_count(&conversation_id)?,
                     contact_id: contact.id.clone(),
                     conversation_id: conversation_id.clone(),
@@ -314,6 +318,7 @@ impl ConversationServiceV2 {
                     _ => continue,
                 };
                 Some(RemoteImContactConversationSummary {
+                    running_delegate_count,
                     automation_count: conversation_automation_count(&conversation_id)?,
                     contact_id: contact.id.clone(),
                     conversation_id: conversation.id.clone(),

@@ -2603,6 +2603,8 @@
     "runtimeStreaming": "Replying",
     "runtimeOrganizing": "Organizing",
     "runtimeTyping": "Typing......",
+    "runningChildren": "Active subchats: {n}",
+    "runningDelegates": "Active delegates: {n}",
     "previewImage": "[Image]",
     "previewPdf": "[PDF]",
     "previewAudio": "[Audio]",

@@ -195,14 +195,17 @@ describe("侧栏「最近」超级区块两个 tab 共用", () => {
     }
   });
 
-  it.each(["local", "contact"] as const)("%s 最近每次展开五条，尾页按实际数量展开并可一键收起", async (tab) => {
+  it.each(["local", "contact"] as const)("%s 初始显示时间窗口内全部，更多每次在窗口外追加五条并可一键收起", async (tab) => {
     const createItem = tab === "local" ? localItem : remoteItem;
-    const items = Array.from({ length: 17 }, (_, index) => createItem(`id-${index}`, hoursAgo((index + 1) / 10)));
+    const items = [
+      ...Array.from({ length: 7 }, (_, index) => createItem(`fresh-${index}`, hoursAgo((index + 1) / 10))),
+      ...Array.from({ length: 12 }, (_, index) => createItem(`stale-${index}`, hoursAgo(30 + index))),
+    ];
     const view = await mountSidebar(items, tab);
     const expandFive = i18n.global.t("chat.expandRecentConversations", { count: 5 });
     const collapse = i18n.global.t("chat.collapseSection");
     try {
-      expect(view.recentRowCount()).toBe(5);
+      expect(view.recentRowCount()).toBe(7);
       expect(recentButton(view, collapse)).toBeUndefined();
       const expandButton = recentButton(view, expandFive);
       expect(expandButton).toBeTruthy();
@@ -212,18 +215,17 @@ describe("侧栏「最近」超级区块两个 tab 共用", () => {
       expect(expandButton?.parentElement?.className).not.toContain("border-t");
       expect(view.recentArea()?.querySelector(".recent-super-toggle")).toBeTruthy();
       await clickRecentButton(view, expandFive);
-      expect(view.recentRowCount()).toBe(10);
+      expect(view.recentRowCount()).toBe(12);
       await clickRecentButton(view, expandFive);
-      expect(view.recentRowCount()).toBe(15);
-      await clickRecentButton(view, i18n.global.t("chat.expandRecentConversations", { count: 2 }));
       expect(view.recentRowCount()).toBe(17);
+      await clickRecentButton(view, expandFive);
+      expect(view.recentRowCount()).toBe(19);
       expect(recentButton(view, expandFive)).toBeUndefined();
-      expect(recentButton(view, i18n.global.t("chat.expandRecentConversations", { count: 2 }))).toBeUndefined();
       await clickRecentButton(view, collapse);
-      expect(view.recentRowCount()).toBe(5);
+      expect(view.recentRowCount()).toBe(7);
       expect(recentButton(view, collapse)).toBeUndefined();
       await clickRecentButton(view, expandFive);
-      expect(view.recentRowCount()).toBe(10);
+      expect(view.recentRowCount()).toBe(12);
     } finally {
       view.unmount();
     }
@@ -257,10 +259,14 @@ describe("侧栏「最近」超级区块两个 tab 共用", () => {
   });
 
   it("展开数量按本地和远程分开保存，切换分类不会重置", async () => {
-    const items = Array.from({ length: 12 }, (_, index) => [
-      localItem(`local-${index}`, hoursAgo((index + 1) / 10)),
-      remoteItem(`remote-${index}`, hoursAgo((index + 1) / 10)),
-    ]).flat();
+    const times = [
+      ...Array.from({ length: 5 }, (_, index) => (index + 1) / 10),
+      ...Array.from({ length: 7 }, (_, index) => 30 + index),
+    ];
+    const items = times.flatMap((hour, index) => [
+      localItem(`local-${index}`, hoursAgo(hour)),
+      remoteItem(`remote-${index}`, hoursAgo(hour)),
+    ]);
     const view = await mountSidebar(items, "local");
     const expandFive = i18n.global.t("chat.expandRecentConversations", { count: 5 });
     try {
@@ -286,9 +292,10 @@ describe("侧栏「最近」超级区块两个 tab 共用", () => {
     }
   });
 
-  it("收起后保留当前、未读、待答和运行中的旧会话，每次仍展开五条普通会话", async () => {
+  it("窗口内全部展示且保留当前、未读、待答和运行中的旧会话，更多只追加窗口外普通会话", async () => {
     const items = [
       ...Array.from({ length: 12 }, (_, index) => localItem(`normal-${index}`, hoursAgo((index + 1) / 10))),
+      ...Array.from({ length: 6 }, (_, index) => localItem(`stale-${index}`, hoursAgo(30 + index))),
       localItem("active-old", hoursAgo(72)),
       { ...localItem("unread-old", hoursAgo(73)), unreadCount: 2 },
       { ...localItem("review-old", hoursAgo(74)), questionCount: 1 },
@@ -296,21 +303,24 @@ describe("侧栏「最近」超级区块两个 tab 共用", () => {
     ].map((item) => ({ ...item, title: `会话 ${item.conversationId}` }));
     const view = await mountSidebar(items, "local", "active-old");
     try {
-      expect(view.recentRowCount()).toBe(9);
+      expect(view.recentRowCount()).toBe(16);
       for (const id of ["active-old", "unread-old", "review-old", "busy-old"]) {
         expect(view.recentArea()?.textContent).toContain(id);
       }
       await clickRecentButton(view, i18n.global.t("chat.expandRecentConversations", { count: 5 }));
-      expect(view.recentRowCount()).toBe(14);
+      expect(view.recentRowCount()).toBe(21);
       await clickRecentButton(view, i18n.global.t("chat.collapseSection"));
-      expect(view.recentRowCount()).toBe(9);
+      expect(view.recentRowCount()).toBe(16);
     } finally {
       view.unmount();
     }
   });
 
   it("候选缩小时不保留无效的收起按钮", async () => {
-    const items = Array.from({ length: 10 }, (_, index) => localItem(`local-${index}`, hoursAgo((index + 1) / 10)));
+    const items = [
+      ...Array.from({ length: 10 }, (_, index) => localItem(`local-${index}`, hoursAgo((index + 1) / 10))),
+      ...Array.from({ length: 5 }, (_, index) => localItem(`stale-${index}`, hoursAgo(30 + index))),
+    ];
     const view = await mountSidebar(items, "local");
     try {
       await clickRecentButton(view, i18n.global.t("chat.expandRecentConversations", { count: 5 }));
@@ -385,17 +395,17 @@ describe("侧栏「最近」超级区块两个 tab 共用", () => {
       remoteItem("im-50h", hoursAgo(50)),
       remoteItem("im-60h", hoursAgo(60)),
       remoteItem("im-70h", hoursAgo(70)),
+      remoteItem("im-100h", hoursAgo(100)),
+      remoteItem("im-110h", hoursAgo(110)),
     ];
     const view = await mountSidebar(items, "contact");
-    // 默认 24 小时：只有 2 条在窗口内，够不到固定初始页（5），全部显示
+    // 默认 24 小时：窗口内 2 条全部显示，窗口外的靠「更多」追加
     expect(view.recentRowCount()).toBe(2);
-    expect(view.recentArea()?.textContent || "").not.toContain(i18n.global.t("chat.loadMore"));
-
-    await pickTimeWindowHours(view, 72);
-    expect(view.recentRowCount()).toBe(5);
-    await clickRecentButton(view, i18n.global.t("chat.expandRecentConversations", { count: 2 }));
+    await clickRecentButton(view, i18n.global.t("chat.expandRecentConversations", { count: 5 }));
     expect(view.recentRowCount()).toBe(7);
-    expect(recentButton(view, i18n.global.t("chat.expandRecentConversations", { count: 2 }))).toBeUndefined();
+    await pickTimeWindowHours(view, 72);
+    // 切窗口重置追加量：72 小时内 7 条全部展示
+    expect(view.recentRowCount()).toBe(7);
     await pickTimeWindowHours(view, 24);
     expect(view.recentRowCount()).toBe(2);
     expect(recentButton(view, i18n.global.t("chat.collapseSection"))).toBeUndefined();

@@ -450,7 +450,7 @@ export function useArchivesView(options: UseArchivesViewOptions) {
   function applyUnarchivedConversationOverviewItemUpdated(payload?: Record<string, any> | null) {
     const conversation = payload?.conversation as UnarchivedConversationSummary | undefined;
     const conversationId = String(conversation?.conversationId || "").trim();
-    if (!conversationId || !conversation) return;
+    if (!conversationId || !conversation || conversation.conversationKind === "remote_im_contact") return;
     const serverTime = String(payload?.serverTime || "").trim();
     if (serverTime && lastOverviewSyncAt) {
       if (!isNewerOverviewServerTime(serverTime, lastOverviewSyncAt)) return;

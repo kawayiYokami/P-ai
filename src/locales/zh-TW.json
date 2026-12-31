@@ -2755,6 +2755,8 @@
     "runtimeStreaming": "回覆中",
     "runtimeOrganizing": "整理中",
     "runtimeTyping": "正在輸入......",
+    "runningChildren": "{n} 個子對話執行中",
+    "runningDelegates": "{n} 個委託執行中",
     "previewImage": "[圖片]",
     "previewPdf": "[PDF]",
     "previewAudio": "[語音]",

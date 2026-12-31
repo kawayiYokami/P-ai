@@ -567,6 +567,7 @@ export type RemoteImContactGroup = {
 };
 
 export type RemoteImContactConversationSummary = {
+  runningDelegateCount?: number;
   automationCount?: number;
   contactId: string;
   conversationId: string;
@@ -1362,6 +1363,7 @@ export type UnarchivedConversationSummary = {
   conversationKind?: string;
   childConversationIds?: string[];
   childConversations?: ChildConversationSummary[];
+  runningDelegateCount?: number;
   parentConversationId?: string;
   forkMessageCursor?: string;
   apiConfigId?: string;
@@ -1456,6 +1458,8 @@ export type ConversationPreviewMessage = {
 };
 
 export type ChatConversationOverviewItem = {
+  runningChildCount?: number;
+  runningDelegateCount?: number;
   remotePlatform?: string;
   conversationId: string;
   title: string;

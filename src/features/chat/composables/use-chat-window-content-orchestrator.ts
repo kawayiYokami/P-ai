@@ -23,6 +23,7 @@ export function useChatWindowContentOrchestrator(bindings: ChatWindowContentOrch
     unarchivedConversations: bindings.unarchivedConversations,
     remoteImContactConversations: bindings.remoteImContactConversations,
     backgroundConversationBadgeMap: bindings.backgroundConversationBadgeMap,
+    sideConversationRuntimeMap: bindings.sideConversationRuntimeMap,
   });
   const personaConversation = useChatPersonaConversationDerivedState({
     t: bindings.t,

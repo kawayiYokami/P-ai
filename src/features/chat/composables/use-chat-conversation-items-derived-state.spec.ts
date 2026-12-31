@@ -13,6 +13,31 @@ function bindingsWith(remoteImContactConversations: unknown[]) {
 }
 
 describe("未归档会话项的字段投影", () => {
+  it("子会话实时状态覆盖快照，委托独立结束，父会话保持空闲", () => {
+    const sideConversationRuntimeMap = ref<Record<string, string>>({});
+    const unarchivedConversations = ref([{
+      conversationId: "parent", runtimeState: "idle", runningDelegateCount: 1,
+      childConversations: [{ conversationId: "child", runtimeState: "assistant_streaming" }],
+    }]);
+    const { chatUnarchivedConversationItems } = useChatConversationItemsDerivedState({
+      ...bindingsWith([]), sideConversationRuntimeMap, unarchivedConversations,
+    });
+    const row = () => chatUnarchivedConversationItems.value[0];
+    expect(row()).toMatchObject({ runningChildCount: 1, runningDelegateCount: 1, runtimeState: "idle" });
+    sideConversationRuntimeMap.value = { child: "idle", unrelated: "assistant_streaming" };
+    expect(row()).toMatchObject({ runningChildCount: 0, runningDelegateCount: 1 });
+    unarchivedConversations.value[0]!.runningDelegateCount = 0;
+    expect(row()).toMatchObject({ runningChildCount: 0, runningDelegateCount: 0 });
+    sideConversationRuntimeMap.value.child = "organizing_context";
+    expect(row().runningChildCount).toBe(1);
+  });
+  it("远程联系人初次加载即显示委托数，结束后归零", () => {
+    const remote = ref([{ conversationId: "guild", runningDelegateCount: 2 }]);
+    const state = useChatConversationItemsDerivedState({ ...bindingsWith([]), remoteImContactConversations: remote });
+    expect(state.chatRemoteImConversationItems.value[0]?.runningDelegateCount).toBe(2);
+    remote.value[0]!.runningDelegateCount = 0;
+    expect(state.chatRemoteImConversationItems.value[0]?.runningDelegateCount).toBe(0);
+  });
   it("QQ 三类会话保留真实平台和场景，同名的其他平台不改写", () => {
     const scenes = ["private", "group", "guild"];
     const items = scenes.map((remoteContactType) => ({

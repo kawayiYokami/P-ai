@@ -114,6 +114,12 @@ function makeItem(overrides: Partial<ChatConversationOverviewItem> & { conversat
 
 const variants: DemoVariant[] = [
   {
+    key: "background",
+    label: "子会话和委托运行中",
+    level: "full",
+    item: makeItem({ conversationId: ACTIVE_CONVERSATION_ID, title: "都市一览光标异常", runningChildCount: 2, runningDelegateCount: 1 }),
+  },
+  {
     key: "unread",
     label: "有未读",
     level: "full",
