@@ -371,6 +371,8 @@ export function useConfigCore(options: UseConfigCoreOptions) {
         showToolCalls: !!item.showToolCalls,
         filterMarkdown: !!item.filterMarkdown,
         allowSendFiles: !!item.allowSendFiles,
+        qqScenes: item.platform === "qq_official" && item.qqScenes
+          ? JSON.parse(JSON.stringify(item.qqScenes)) : undefined,
         behaviorSettings: item.behaviorSettings ? { ...item.behaviorSettings } : undefined,
       })),
       // 搜索引擎：密钥是掩码时原样带回，后端按「掩码对得上旧值」沿用磁盘上的真密钥。

@@ -9,12 +9,26 @@ struct ToolLoopRequestCtx<'a> {
     selected_api: &'a ApiConfig,
     tool_abort_state: Option<&'a AppState>,
     usage_conversation_id: Option<&'a str>,
+    provider_session_id: &'a str,
     remote_forward: bool,
     chat_session_key: &'a str,
     on_delta: &'a tauri::ipc::Channel<AssistantDeltaEvent>,
     request_max_attempts: u32,
     client: &'a genai::Client,
     options: &'a genai::chat::ChatOptions,
+}
+
+impl ToolLoopRequestCtx<'_> {
+    // 回退时使用刷新后的供应商配置，但不改变本轮会话标识。
+    fn non_stream_options(&self, api_config: &ResolvedApiConfig) -> genai::chat::ChatOptions {
+        build_provider_genai_chat_options(
+            api_config,
+            self.adapter_kind,
+            true,
+            Some(self.provider_session_id),
+            false,
+        )
+    }
 }
 
 /// 请求段的结果。
@@ -621,13 +635,7 @@ async fn request_round_non_stream(
         let redaction = mask_chat_request(
             &mut request, ctx.tool_abort_state, ctx.usage_conversation_id, ctx.remote_forward,
         )?;
-        let options = build_provider_genai_chat_options(
-            &api_config,
-            ctx.adapter_kind,
-            true,
-            ctx.usage_conversation_id,
-            false,
-        );
+        let options = ctx.non_stream_options(&api_config);
         let response = client
             .exec_chat(model_spec, request, Some(&options))
             .await

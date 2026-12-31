@@ -26,6 +26,8 @@ struct ToolLoopRuntime {
     app_state: Option<AppState>,
     chat_session_key: String,
     usage_conversation_id: Option<String>,
+    // 与流式选项共用同一个调度标识，降级为非流式时不从用量会话推导。
+    provider_session_id: String,
     request_max_attempts: u32,
     client: genai::Client,
     options: genai::chat::ChatOptions,
@@ -99,6 +101,7 @@ impl ToolLoopRuntime {
         tool_abort_state: Option<&AppState>,
         chat_session_key: &str,
         usage_conversation_id: Option<&str>,
+        provider_session_id: &str,
         request_max_attempts: u32,
     ) -> Result<Self, String> {
         // 停止判据按本轮会话现取：取到的是「此刻在这条会话上跑着的那一轮」用过的号。
@@ -144,7 +147,7 @@ impl ToolLoopRuntime {
             &api_config,
             adapter_kind,
             true,
-            usage_conversation_id,
+            Some(provider_session_id),
             true,
         );
 
@@ -174,6 +177,7 @@ impl ToolLoopRuntime {
             app_state: tool_abort_state.cloned(),
             chat_session_key: chat_session_key.to_string(),
             usage_conversation_id: usage_conversation_id.map(str::to_string),
+            provider_session_id: provider_session_id.to_owned(),
             request_max_attempts,
             client,
             options,
@@ -237,6 +241,7 @@ impl ToolLoopRuntime {
             selected_api: &self.selected_api,
             tool_abort_state: self.app_state.as_ref(),
             usage_conversation_id: self.usage_conversation_id.as_deref(),
+            provider_session_id: &self.provider_session_id,
             remote_forward: self.round_send_target.is_some()
                 || delegate_session_is_remote_reply_delegate(&self.chat_session_key),
             chat_session_key: &self.chat_session_key,

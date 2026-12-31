@@ -25,6 +25,7 @@ struct RemoteImSecretaryDecision {
 fn remote_im_secretary_contact_type_label(contact_type: &str) -> &str {
     match contact_type.trim().to_ascii_lowercase().as_str() {
         "group" => "群聊",
+        "guild" | "channel" => "QQ 频道",
         "private" => "私聊",
         _ => "联系人",
     }
@@ -404,7 +405,20 @@ async fn run_remote_im_secretary_decision(
     new_batch_messages: &[RemoteImSecretaryMessageDigest],
     work_ledger: &str,
 ) -> Result<RemoteImSecretaryDecision, String> {
-    if effective_remote_im_contact_response_strategy(contact) == "always_reply" {
+    let always_reply = if contact.platform == RemoteImPlatform::QqOfficial {
+        let config = state_read_config_cached(state)?;
+        let channel = remote_im_channel_by_id(&config, &contact.channel_id).ok_or("QQ 官方机器人不存在")?;
+        let group = &channel.qq_scenes.group;
+        let strategy = group.contacts.get(&contact.id).and_then(|item| item.response_strategy)
+            .unwrap_or(group.response_strategy);
+        match strategy {
+            QqResponseStrategy::AlwaysReply => true,
+            QqResponseStrategy::SmartJudge => false,
+        }
+    } else {
+        effective_remote_im_contact_response_strategy(contact) == "always_reply"
+    };
+    if always_reply {
         return Ok(RemoteImSecretaryDecision {
             should_reply: true,
             reason: String::new(),

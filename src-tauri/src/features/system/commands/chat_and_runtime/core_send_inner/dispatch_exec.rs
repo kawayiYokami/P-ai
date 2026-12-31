@@ -360,6 +360,95 @@ impl DispatchExec {
     }
 }
 
+fn is_qq_guild_activation(source: &RemoteImActivationSource) -> bool {
+    source.platform == RemoteImPlatform::QqOfficial && source.remote_contact_type.trim() == "guild"
+}
+
+// 只传展示名称、简介和本频道有效职责。人格的私有系统指令、常驻技能和本机资料不公开。
+fn qq_guild_public_preamble(
+    agent: &AgentProfile,
+    channel: &RemoteImChannelConfig,
+    contact: &RemoteImContact,
+) -> String {
+    let identity = format!("你是{}。{}", agent.name.trim(), agent.summary.trim());
+    [
+        prompt_xml_block("identity", identity),
+        prompt_xml_block("guild_guidance", qq_scene_guidance(channel, contact)),
+        build_human_interface_environment_block(Some("guild"), false),
+    ]
+    .into_iter()
+    .filter(|block| !block.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n\n")
+}
+
+// 顶层频道共用会话，但存量历史、摘要、画像、工具结果和工作区没有板块归属。
+// 不走通用提示拼装或其缓存，连最新消息也只取调度器本轮获准事件中的文字。
+fn qq_guild_round_prompt(
+    conversation_id: &str,
+    events: &[ChatPendingEvent],
+    sources: &[RemoteImActivationSource],
+) -> Result<Option<PreparedPrompt>, String> {
+    if !sources.iter().any(is_qq_guild_activation) {
+        // 本机管理指令没有远端来源，即使会话里有频道历史，也沿用本机上下文。
+        return Ok(None);
+    }
+    let [source] = sources else {
+        return Err("本轮 QQ 频道消息来源不唯一，无法分板块回答。".to_string());
+    };
+    let board = source.qq_board_id.as_deref().filter(|id| !id.is_empty())
+        .ok_or("本轮 QQ 频道消息缺少来源板块。")?;
+    let mut lines = Vec::new();
+    let mut last_message_id = None;
+    for event in events.iter().filter(|event| event.activate_assistant) {
+        let sender = qq_queue_sender(event).ok_or("QQ 频道消息与其他来源混在了同一轮。")?;
+        if event.conversation_id != conversation_id
+            || sender.channel_id != source.channel_id
+            || sender.remote_contact_id != source.remote_contact_id
+            || qq_guild_event_board(event) != Some(board)
+        {
+            return Err("本轮 QQ 频道消息与来源板块不一致。".to_string());
+        }
+        let message_id = sender.platform_message_id.as_deref().map(str::trim)
+            .filter(|id| !id.is_empty()).ok_or("本轮 QQ 频道消息缺少消息 ID。")?;
+        for message in &event.messages {
+            if message.role != "user"
+                || message_origin_string(message, "kind") != Some("remote_im")
+                || message_origin_string(message, "platform") != Some("qq_official")
+                || message_origin_string(message, "channel_id") != Some(source.channel_id.as_str())
+                || message_origin_string(message, "contact_type") != Some("guild")
+                || message_origin_string(message, "contact_id") != Some(source.remote_contact_id.as_str())
+                || message_origin_string(message, "sender_id") != Some(sender.sender_id.as_str())
+                || message_origin_string(message, "platform_message_id") != Some(message_id)
+            {
+                return Err("无法确认本轮 QQ 频道消息的来源。".to_string());
+            }
+            let text = message.parts.iter().filter_map(|part| match part {
+                MessagePart::Text { text, .. } if !text.trim().is_empty() => Some(text.as_str()),
+                _ => None,
+            }).collect::<Vec<_>>().join("\n");
+            if !text.is_empty() {
+                lines.push(format!("{}：{text}", sender.sender_name));
+                last_message_id = Some(message_id);
+            }
+        }
+    }
+    if lines.is_empty() || last_message_id != source.qq_message_id.as_deref() {
+        return Err("没有与本轮 QQ 频道来源匹配的文字消息。".to_string());
+    }
+    Ok(Some(PreparedPrompt {
+        preamble: build_human_interface_environment_block(Some("guild"), false),
+        history_messages: Vec::new(),
+        latest_user_text: lines.join("\n"),
+        latest_user_meta_text: format!("guild: {} · channel: {board}", source.remote_contact_id),
+        latest_user_extra_text: String::new(),
+        latest_user_extra_blocks: Vec::new(),
+        latest_user_trailing_blocks: Vec::new(),
+        latest_images: Vec::new(),
+        latest_audios: Vec::new(),
+    }))
+}
+
 /// 状态 3：准备上下文。
 ///
 /// 原 `send_chat_message_inner` 里长度 468 行的 `prepare_request_context` 闭包，
@@ -373,6 +462,7 @@ impl DispatchExec {
     async fn prepare_context(
         &mut self,
         persist_user_message: bool,
+        events: &[ChatPendingEvent],
     ) -> Result<(), String> {
         self.log_run_stage("prepare_context.begin");
         let mut normalized_storage_media_for_prompt: Option<(
@@ -446,9 +536,39 @@ impl DispatchExec {
                     self.effective_agent_id
                 )
             })?;
+        let mut guild_prompt = qq_guild_round_prompt(
+            &snapshot.storage_conversation_before.id,
+            events,
+            &self.remote_im_activation_sources,
+        )?;
+        if let Some(prompt) = guild_prompt.as_mut() {
+            if !self.trigger_only {
+                return Err("QQ 频道远端轮只接受本轮入队消息。".to_string());
+            }
+            let id = &snapshot.storage_conversation_before.id;
+            // 按会话当前绑定拿频道覆盖项，不从入站正文、会话历史或人格系统指令中提取。
+            let contact = remote_im_contact_bound_to_conversation(&self.state, id)?
+                .ok_or("当前会话已解除 QQ 频道绑定。")?;
+            let channel = remote_im_channel_by_id(&self.app_config, &contact.channel_id)
+                .ok_or("当前 QQ 频道的机器人不存在。")?;
+            qq_check_remote_source(channel, &contact, id, &self.remote_im_activation_sources[0])?;
+            prompt.preamble = qq_guild_public_preamble(&current_agent, channel, &contact);
+            // 不让发送前压缩、工具续调或候选切换从共享会话重建提示。
+            self.runtime_context.remote_im_dynamic_boundary = true;
+            let mut isolated = build_conversation_record(
+                &self.selected_api.id,
+                &current_agent.id,
+                "",
+                CONVERSATION_KIND_REMOTE_IM_CONTACT,
+                None,
+                None,
+            );
+            isolated.id = snapshot.storage_conversation_before.id.clone();
+            snapshot.storage_conversation_before = isolated;
+        }
         let is_delegate_conversation = snapshot.prompt_conversation_before.conversation_kind.trim()
             == CONVERSATION_KIND_DELEGATE;
-        let requested_plan_mode_enabled =
+        let requested_plan_mode_enabled = guild_prompt.is_none() &&
             get_conversation_plan_mode_enabled(
                 &self.state,
                 &snapshot.prompt_conversation_before.id,
@@ -804,28 +924,34 @@ impl DispatchExec {
         };
         let chat_overrides = Some(chat_overrides);
         self.log_run_stage("prepare_context.prompt_build_begin");
-        let mut prepared_prompt = build_prepared_prompt_for_mode_with_stage_logger(
-            prompt_mode,
-            &conversation,
-            &current_agent,
-            &snapshot.agents,
-            &snapshot.user_name,
-            &snapshot.user_intro,
-            &self.app_config.ui_language,
-            Some(&self.state.data_path),
-            None,
-            None,
-            chat_overrides.clone(),
-            Some(&self.state),
-            Some(&|stage: &str| self.log_run_stage(stage)),
-            Some(&self.selected_api),
-            Some(&self.resolved_api),
-        )?;
-        prepared_prompt.latest_user_meta_text = append_remote_im_reply_length_to_meta_text(
-            &prepared_prompt.latest_user_meta_text,
-            self.runtime_context.remote_im_reply_length_constraint,
-            &self.app_config.ui_language,
-        );
+        let prepared_prompt = if let Some(prompt) = guild_prompt {
+            latest_user_text = prompt.latest_user_text.clone();
+            prompt
+        } else {
+            let mut prompt = build_prepared_prompt_for_mode_with_stage_logger(
+                prompt_mode,
+                &conversation,
+                &current_agent,
+                &snapshot.agents,
+                &snapshot.user_name,
+                &snapshot.user_intro,
+                &self.app_config.ui_language,
+                Some(&self.state.data_path),
+                None,
+                None,
+                chat_overrides.clone(),
+                Some(&self.state),
+                Some(&|stage: &str| self.log_run_stage(stage)),
+                Some(&self.selected_api),
+                Some(&self.resolved_api),
+            )?;
+            prompt.latest_user_meta_text = append_remote_im_reply_length_to_meta_text(
+                &prompt.latest_user_meta_text,
+                self.runtime_context.remote_im_reply_length_constraint,
+                &self.app_config.ui_language,
+            );
+            prompt
+        };
         self.log_run_stage("prepare_context.prompt_built");
         let remote_im_auto_send_source = resolve_remote_im_auto_send_source(
             &self.state,
@@ -1112,7 +1238,7 @@ pub(crate) fn dispatch_hook_core_prepare_context<'a>(
             return Ok(HookOutcome::Continue);
         };
         let persist_user_message = exec.persist_user_message_on_next_prepare;
-        exec.prepare_context(persist_user_message).await?;
+        exec.prepare_context(persist_user_message, &round.events).await?;
         Ok(HookOutcome::Next(DispatchState::CompactContext))
     })
 }
@@ -1204,6 +1330,19 @@ fn advance_candidate_after_core_failure(exec: &mut DispatchExec, err: String) ->
     }
 }
 
+// 工具和计量归属顶层会话，只有远端频道的供应商会话与缓存按本轮助理消息隔离。
+fn dispatch_provider_session_id<'a>(
+    sources: &[RemoteImActivationSource],
+    conversation_id: &'a str,
+    assistant_message_id: &'a str,
+) -> &'a str {
+    if sources.iter().any(is_qq_guild_activation) {
+        assistant_message_id
+    } else {
+        conversation_id
+    }
+}
+
 /// 用执行器里的准备上下文给本轮装一份工具循环运行时。
 ///
 /// 构造归状态 5：候选模型与它的解析配置都在这里决定，所以候选切换后重新进状态 5
@@ -1217,6 +1356,7 @@ async fn attach_core_tool_loop_runtime(round: &mut DispatchRound) -> Result<(), 
         on_delta,
         chat_session_key,
         conversation_id,
+        provider_session_id,
         auto_compaction_context,
         round_send_target,
         tool_round_limit,
@@ -1248,7 +1388,13 @@ async fn attach_core_tool_loop_runtime(round: &mut DispatchRound) -> Result<(), 
         let mut resolved_api =
             resolve_api_config(&exec.app_config, Some(selected_api.id.as_str()))?;
         let conversation_id = bundle.2.clone();
-        sync_codex_conversation_request_key(&mut resolved_api, &conversation_id);
+        let provider_session_id = dispatch_provider_session_id(
+            &exec.remote_im_activation_sources,
+            &conversation_id,
+            &exec.dispatch_assistant_message_id,
+        )
+        .to_owned();
+        sync_codex_conversation_request_key(&mut resolved_api, &provider_session_id);
         let model_name = if selected_api.model.trim().is_empty() {
             resolved_api.model.clone()
         } else {
@@ -1262,6 +1408,7 @@ async fn attach_core_tool_loop_runtime(round: &mut DispatchRound) -> Result<(), 
             exec.on_delta.clone(),
             exec.chat_session_key.clone(),
             conversation_id,
+            provider_session_id,
             bundle.8.clone(),
             bundle.11.clone(),
             exec.tool_round_limit,
@@ -1317,6 +1464,7 @@ async fn attach_core_tool_loop_runtime(round: &mut DispatchRound) -> Result<(), 
         Some(&state),
         &chat_session_key,
         Some(&conversation_id),
+        &provider_session_id,
         max_attempts,
     )
     .await

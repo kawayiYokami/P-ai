@@ -1701,6 +1701,10 @@ async fn send_chat_message_inner(
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
+        // 直接入口（包括重试和 IPC trigger_only）没有调度器本轮事件，不能借请求里的来源授权。
+        if parent.is_none() && qq_chat_binding(state, conversation_id)?.is_some() {
+            return Err(QQ_MISSING_EVENT.into());
+        }
         // 外部智能体由人格决定，不看请求里点名的人格，也不看会话上的旧快照。
         // 判据只有一处（`read_conversation_external_binding`），这里不另判一遍。
         // 委托有自己的执行路径（`delegate_runtime` 按目标人格直读 spec），不从这道门进来。

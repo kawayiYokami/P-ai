@@ -125,11 +125,7 @@
             enabled: true,
             credentials: serde_json::json!({}),
             receive_files: true,
-            streaming_send: false,
-            show_tool_calls: false,
-            filter_markdown: false,
-            allow_send_files: false,
-            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+            ..Default::default()
         });
         let input = RemoteImEnqueueInput {
             channel_id: "wx-ch".to_string(),
@@ -1379,13 +1375,358 @@
             platform: RemoteImPlatform::OnebotV11,
             enabled: true,
             credentials: serde_json::json!({}),
-            receive_files: true,
-            streaming_send: false,
-            show_tool_calls: false,
-            filter_markdown: false,
-            allow_send_files: false,
             behavior_settings,
+            ..Default::default()
         }
+    }
+
+    fn qq_test_turn(kind: &str) -> (AppState, RemoteImActivationSource, RemoteImChannelConfig) {
+        let state = remote_im_test_state();
+        let mut contact = remote_im_test_contact("qq-record", "qq-turn");
+        contact.platform = RemoteImPlatform::QqOfficial;
+        contact.remote_contact_type = kind.to_string();
+        contact.allow_send = false;
+        let mut channel = remote_im_test_channel("channel-a", Default::default());
+        channel.platform = RemoteImPlatform::QqOfficial;
+        channel.credentials = serde_json::json!({"mockSend": true});
+        channel.qq_scenes.guild.tool_access = QqToolAccess::Manage;
+        channel.qq_scenes.group.tool_access = QqToolAccess::Manage;
+        let contacts = match kind {
+            "private" => &mut channel.qq_scenes.private.contacts,
+            "group" => &mut channel.qq_scenes.group.contacts,
+            "guild" => &mut channel.qq_scenes.guild.contacts,
+            _ => panic!("未知测试场景"),
+        };
+        contacts.insert(
+            contact.id.clone(),
+            QqContactOverride {
+                enabled: Some(true),
+                tool_access: Some(QqToolAccess::Manage),
+                allow_send_files: Some(true),
+                board_ids: vec!["board-a".into(), "board-b".into()],
+                ..Default::default()
+            },
+        );
+        state_write_config_cached(
+            &state,
+            &AppConfig {
+                remote_im_channels: vec![channel.clone()],
+                ..Default::default()
+            },
+        )
+        .expect("写入合成 QQ 配置");
+        state_service_upsert_remote_im_contact(&state, &contact).expect("写入测试绑定");
+        let sender = RemoteImMessageSource {
+            channel_id: channel.id.clone(),
+            platform: channel.platform.clone(),
+            im_name: "QQ".into(),
+            remote_contact_type: kind.to_string(),
+            remote_contact_id: contact.remote_contact_id,
+            remote_contact_name: contact.remote_contact_name,
+            sender_id: "member".into(),
+            sender_name: "测试成员".into(),
+            sender_avatar_url: None,
+            platform_message_id: Some("trigger".into()),
+        };
+        let mut message = remote_im_test_group_user_message("member");
+        message.provider_meta = Some(serde_json::json!({
+            "guildId": "remote-a", "channelId": "board-a", "messageId": "trigger"
+        }));
+        let mut messages = vec![message];
+        if kind == "group" {
+            let mut old = remote_im_test_group_user_message("other");
+            old.provider_meta = Some(serde_json::json!({"messageId":"history"}));
+            messages.insert(0, old);
+        }
+        let event = ChatPendingEvent {
+            id: "event".into(),
+            conversation_id: "qq-turn".into(),
+            created_at: now_iso(),
+            created_at_ms: now_unix_ms(),
+            source: ChatEventSource::RemoteIm,
+            queue_mode: ChatQueueMode::Guided,
+            held: false,
+            messages,
+            activate_assistant: true,
+            assistant_message_id: None,
+            session_info: ChatSessionInfo {
+                agent_id: "agent".into(),
+            },
+            runtime_context: None,
+            sender_info: Some(sender),
+        };
+        let sources = collect_remote_im_sources_matching(&[event], &[true], |event| {
+            !remote_im_event_requires_reply_delegate(event)
+                || remote_im_event_is_guided_direct_dispatch(event)
+        });
+        let source = resolve_bound_remote_im_activation_source(&sources).expect("本轮唯一来源");
+        (state, source, channel)
+    }
+
+    #[test]
+    fn qq_private_and_secretary_group_need_real_current_activation() {
+        for kind in ["private", "group"] {
+            let (state, source, _) = qq_test_turn(kind);
+            let resolve =
+                || resolve_remote_im_auto_send_source(&state, "qq-turn", true).expect("解析外发");
+            let tools = || remote_im_bound_contact_context_from_runtime(&state, "agent::qq-turn");
+            assert!(resolve().is_none());
+            assert!(tools().is_err());
+            assert_eq!(source.qq_message_id.as_deref(), Some("trigger"));
+            set_conversation_remote_im_activation_sources(&state, "qq-turn", vec![source.clone()])
+                .expect("激活");
+            assert_eq!(resolve(), Some(source.clone()));
+            let target = tools().expect("有效绑定");
+            assert!(remote_im_contact_file_tool_enabled(
+                &target.channel,
+                &target.contact
+            ));
+            assert_eq!(
+                qq_enabled_tool(&target.channel, &target.contact),
+                (kind == "group").then_some("qq_group")
+            );
+            if kind == "group" {
+                let route = |path: &str| {
+                    qq_authorized_path(
+                        &target,
+                        "qq_group",
+                        &qq_test_args(serde_json::json!({"action":"api", "path":path})),
+                    )
+                };
+                assert_eq!(
+                    route("members/user").expect("本群"),
+                    "/v2/groups/remote-a/members/user"
+                );
+                assert!(route("groups/another/members").is_err());
+                assert!(route("messages").is_err());
+            }
+            let mut missing = source.clone();
+            missing.qq_message_id = None;
+            let mut rebound = source.clone();
+            rebound.qq_conversation_id = Some("different-conversation".into());
+            for invalid in [missing, rebound] {
+                set_conversation_remote_im_activation_sources(&state, "qq-turn", vec![invalid])
+                    .expect("失效来源");
+                assert!(resolve().is_none());
+                assert!(tools().is_err());
+            }
+            set_conversation_remote_im_activation_sources(&state, "qq-turn", vec![]).expect("结束轮次");
+            assert!(resolve().is_none());
+            assert!(tools().is_err());
+        }
+    }
+
+    fn qq_test_args(value: Value) -> QqQueryArgs {
+        serde_json::from_value(value).expect("QQ 工具参数")
+    }
+
+    #[tokio::test]
+    async fn qq_remote_guild_mounts_only_readonly_builtin_and_rechecks_execution() {
+        let (state, source, mut channel) = qq_test_turn("guild");
+        let session = "agent::qq-turn";
+        let agent = default_agent();
+        let api = ApiConfig { enable_tools: true, ..Default::default() };
+        let config = state_read_config_cached(&state).expect("读取合成配置");
+        let activate = |sources| {
+            set_conversation_remote_im_activation_sources(&state, "qq-turn", sources)
+                .expect("更新测试轮次")
+        };
+        activate(vec![source.clone()]);
+        let assembly = assemble_runtime_tools(&config, &api, &agent, Some(&state), session).await;
+        let definitions = resolve_runtime_tool_definitions(&config, &api, &agent, Some(&state), session);
+        assert_eq!(assembly.tool_definitions, definitions);
+        assert_eq!(definitions.len(), 1);
+        let definition = &definitions[0];
+        assert_eq!(definition.name, "qq_channel");
+        let props = &definition.parameters["properties"];
+        assert_eq!(props["method"]["enum"], serde_json::json!(["GET"]));
+        assert!(props.get("body").is_none());
+        assert_eq!(props["action"]["enum"], serde_json::json!(["get_guild_info", "channel", "api"]));
+        assert_eq!(assembly.tools.len(), 1);
+        let tool = &assembly.tools[0];
+        assert!(!tool.is_mcp_tool());
+        assert_eq!(tool.name(), "qq_channel");
+        let write = r#"{"action":"api","method":"POST","path":"guild/roles"}"#;
+        let denied = tool.call_json(write.into()).await.expect_err("远端不能写");
+        assert!(denied.contains("本机频道"));
+        for name in ["read", "exec", "update_todo", "get_tool", "qq_group", "contact_send_files", "advise"] {
+            assert!(runtime_builtin_tool_authorization_error(&state, name, session, &agent.id).is_some());
+            assert!(call_runtime_tool_by_name(&assembly.tools, name, "{}").await.is_err());
+        }
+        // 即使曾在本机装配，授权包装也必须在本轮拦住与 qq_channel 同名的 MCP。
+        struct SameNameMcp;
+        impl RuntimeToolDyn for SameNameMcp {
+            fn name(&self) -> String {
+                "qq_channel".into()
+            }
+            fn is_mcp_tool(&self) -> bool {
+                true
+            }
+            fn call_json(&self, _: String) -> RuntimeToolCallFuture<'_> {
+                panic!("远端频道不能执行已缓存的 MCP")
+            }
+        }
+        let stale = session_checked_tool(&state, session, &agent.id, std::sync::Arc::new(SameNameMcp));
+        let denied = stale.call_json("{}".into()).await.expect("同名 MCP 拦截回执");
+        assert!(denied.is_error && denied.output.contains(QQ_GUILD_TOOL_DENIED));
+        let get_tool = BuiltinGetMcpTool {
+            app_state: state.clone(),
+            session_id: session.into(),
+            available_builtins: Default::default(),
+            unavailable_builtin_reasons: Default::default(),
+        };
+        let denied = get_tool.call_json(r#"{"tool_names":["qq_channel"]}"#.into()).await.expect("动态拿取回执");
+        assert!(denied.is_error && denied.output.contains(QQ_GUILD_TOOL_DENIED));
+
+        let mut next = source.clone();
+        next.qq_board_id = Some("board-b".into());
+        next.qq_message_id = Some("other".into());
+        activate(vec![next.clone()]);
+        let denied = tool.call_json(write.into()).await.expect_err("旧工具不能借下一轮执行");
+        assert!(denied.contains("轮次已结束"));
+        activate(vec![source.clone(), next]);
+        assert!(discoverable_runtime_tools_for_session(&state, session).is_empty());
+        activate(vec![source]);
+        channel.qq_scenes.guild.tool_access = QqToolAccess::Off;
+        state_write_config_cached(&state, &AppConfig {
+            remote_im_channels: vec![channel],
+            ..Default::default()
+        }).expect("撤销查询许可");
+        // 仍传旧配置，实际授权必须读最新值。即使是已装配的执行器也要在发请求前拒绝。
+        let denied = tool.call_json(r#"{"action":"channel"}"#.into()).await.expect("撤权回执");
+        assert!(denied.is_error);
+        let empty = assemble_runtime_tools(&config, &api, &agent, Some(&state), session).await;
+        assert!(empty.tools.is_empty() && empty.tool_definitions.is_empty());
+        assert!(resolve_runtime_tool_definitions(&config, &api, &agent, Some(&state), session).is_empty());
+    }
+
+    #[tokio::test]
+    async fn qq_guild_local_manage_has_no_reply_and_remote_cannot_write_or_switch_boards() {
+        let (state, source, mut channel) = qq_test_turn("guild");
+        let session = "agent::qq-turn";
+        let tools = || remote_im_bound_contact_context_from_runtime(&state, session);
+        let resolve = || resolve_remote_im_auto_send_source(&state, "qq-turn", true).expect("解析外发");
+        assert!(tools().is_err(), "空闲绑定不能授予本机权限");
+        {
+            let mut slots = lock_conversation_runtime_slots(&state).expect("测试轮次");
+            let slot = conversation_slot_mut(&mut slots, "qq-turn");
+            slot.round_owner = "local".into();
+            slot.local_qq_guild_turn = true;
+            slot.state = MainSessionState::AssistantStreaming;
+        }
+        let local = tools().expect("本机对话");
+        let policy = runtime_tool_policy_from_session(Some(&state), session, true);
+        assert!(!policy.remote_qq_guild);
+        assert_eq!(policy.qq_tool, Some("qq_channel"));
+        assert!(policy.tool_unavailable_reason("get_tool").is_none());
+        assert!(resolve().is_none());
+        assert!(!remote_im_contact_file_tool_enabled(
+            &local.channel,
+            &local.contact
+        ));
+        let route = |target: &RemoteImToolTarget, value| {
+            qq_authorized_path(target, "qq_channel", &qq_test_args(value))
+        };
+        let write = serde_json::json!({"action":"api","method":"POST","path":"guild/roles","body":{"name":"测试"}});
+        assert_eq!(
+            route(&local, write.clone()).expect("本机管理"),
+            "/guilds/remote-a/roles"
+        );
+        let mut read_only = tools().expect("本机读权限");
+        read_only.channel.qq_scenes.guild.tool_access = QqToolAccess::Read;
+        assert!(route(&read_only, write.clone()).is_err());
+        assert!(route(&read_only, serde_json::json!({"action":"get_guild_info"})).is_ok());
+        assert!(route(
+            &read_only,
+            serde_json::json!({"action":"api", "path":"guild"})
+        )
+        .is_ok());
+        read_only.channel.qq_scenes.guild.tool_access = QqToolAccess::Off;
+        assert!(route(&read_only, serde_json::json!({"action":"get_guild_info"})).is_err());
+        assert!(route(
+            &read_only,
+            serde_json::json!({"action":"api", "path":"guild"})
+        )
+        .is_err());
+        assert!(builtin_tool_requires_execution_reauthorization(
+            "qq_channel"
+        ));
+        assert!(builtin_tool_requires_execution_reauthorization("qq_group"));
+        let local_turn = RemoteImToolTurn::current(&state, "qq-turn").expect("读取本机轮次");
+        let denied = qq_bound_query(&state, session, &local_turn, "qq_channel", qq_test_args(write.clone()))
+            .await
+            .expect_err("无本机确认窗口");
+        assert!(denied.contains("本机确认"));
+        for req in [
+            serde_json::json!({"action":"channel"}),
+            serde_json::json!({"action":"api","path":"channel"}),
+            serde_json::json!({"action":"api","method":"POST","path":"guild/announces"}),
+            serde_json::json!({"action":"api","method":"POST","path":"channel/messages"}),
+            serde_json::json!({"action":"api","method":"POST","path":"guild/roles","body":{"channel":{"id":"board-b"}}}),
+        ] {
+            assert!(route(&local, req).is_err());
+        }
+        set_conversation_remote_im_activation_sources(&state, "qq-turn", vec![source.clone()])
+            .expect("远程激活");
+        let remote = tools().expect("远程查询");
+        assert!(local.check_same_qq_turn(&remote).is_err());
+        assert!(route(&remote, write).is_err());
+        for req in [
+            serde_json::json!({"action":"channel"}),
+            serde_json::json!({"action":"api","path":"channel"}),
+        ] {
+            assert_eq!(route(&remote, req).expect("本轮板块"), "/channels/board-a");
+        }
+        for req in [
+            serde_json::json!({"action":"get_guild_channel_list"}),
+            serde_json::json!({"action":"api","path":"guild/channels"}),
+            serde_json::json!({"action":"channel","query":{"channel_id":"board-b"}}),
+        ] {
+            assert!(route(&remote, req).is_err());
+        }
+        let frozen = resolve().expect("冻结本轮来源");
+        let mut other = source.clone();
+        other.qq_board_id = Some("board-b".into());
+        other.qq_message_id = Some("next".into());
+        set_conversation_remote_im_activation_sources(&state, "qq-turn", vec![source, other.clone()])
+            .expect("冲突");
+        assert!(resolve().is_none());
+        assert!(tools().is_err());
+        set_conversation_remote_im_activation_sources(&state, "qq-turn", vec![other]).expect("下一轮");
+        assert_eq!(
+            resolve().expect("板块 B").qq_board_id.as_deref(),
+            Some("board-b")
+        );
+        let reply = remote_im_auto_send_assistant_reply_to_source(&state, &frozen, "hello", None)
+            .await
+            .expect("使用 mock SDK")
+            .expect("板块 A");
+        assert!(reply.1.iter().any(|event| event["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("mock:channel-a:board-a:5"))));
+        channel
+            .qq_scenes
+            .guild
+            .contacts
+            .get_mut("qq-record")
+            .expect("覆盖")
+            .board_ids
+            .clear();
+        state_write_config_cached(
+            &state,
+            &AppConfig {
+                remote_im_channels: vec![channel],
+                ..Default::default()
+            },
+        )
+        .expect("撤销板块");
+        assert!(tools().is_err());
+        assert!(resolve().is_none());
+        assert!(
+            remote_im_auto_send_assistant_reply_to_source(&state, &frozen, "hello", None)
+                .await
+                .is_err()
+        );
     }
 
     #[test]
@@ -1586,13 +1927,15 @@
         )
         .expect("write agents");
         let mut contact = remote_im_test_contact("contact-a", "conversation-a");
-        contact.bound_agent_id = Some(DEFAULT_AGENT_ID.to_string());
+        // 默认助理会由内置人格合并逻辑自动补齐，使用真正不存在的自定义人格。
+        let missing_agent = "missing-custom-agent";
+        contact.bound_agent_id = Some(missing_agent.to_owned());
 
         let err = remote_im_resolve_contact_assistant_context(&state, &contact)
             .expect_err("missing agent profile should fail");
 
         assert!(err.contains("路由人格不存在"));
-        assert!(err.contains(DEFAULT_AGENT_ID));
+        assert!(err.contains(missing_agent));
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }
 
@@ -1939,11 +2282,7 @@
             enabled: true,
             credentials: serde_json::json!({}),
             receive_files: true,
-            streaming_send: false,
-            show_tool_calls: false,
-            filter_markdown: false,
-            allow_send_files: false,
-            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+            ..Default::default()
         };
         let config = AppConfig {
             remote_im_channels: vec![channel],
@@ -2064,6 +2403,221 @@
         assert_eq!(scheduled.kind, RemoteImGroupReplyTimerKind::Mention);
         assert_eq!(scheduled.event.conversation_id, result.conversation_id);
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    fn qq_scene_fixture(kind: &str) -> (RemoteImChannelConfig, RemoteImContact) {
+        let mut channel = remote_im_test_channel("channel-a", Default::default());
+        channel.platform = RemoteImPlatform::QqOfficial;
+        let mut contact = remote_im_test_contact(kind, "");
+        contact.bound_conversation_id = None;
+        contact.platform = channel.platform.clone();
+        contact.remote_contact_type = kind.to_owned();
+        contact.remote_contact_id = format!("remote-{kind}");
+        contact.allow_send = false;
+        contact.allow_receive = false;
+        (channel, contact)
+    }
+
+    fn qq_scene_input(contact: &RemoteImContact, meta: Value) -> RemoteImEnqueueInput {
+        let mut input = remote_im_test_group_enqueue_input(
+            &contact.remote_contact_id, "合成会话", &Uuid::new_v4().to_string(), "同一句话",
+        );
+        input.remote_contact_type = contact.remote_contact_type.clone();
+        input.platform = contact.platform.clone();
+        input.payload.provider_meta = Some(meta);
+        input
+    }
+
+    #[test]
+    fn qq_scene_settings_inherit_only_within_their_scene_and_limit_grants() {
+        let (mut bot, mut private) = qq_scene_fixture("private");
+        let (_, group) = qq_scene_fixture("group");
+        let (_, guild) = qq_scene_fixture("guild");
+        private.bound_agent_id = Some("auto-assigned".into());
+        bot.qq_scenes.private.agent_id = "private-agent".into();
+        bot.qq_scenes.group.agent_id = "group-agent".into();
+        bot.qq_scenes.guild.agent_id = "guild-agent".into();
+        bot.qq_scenes.group.response_guidance = "群规".into();
+        bot.qq_scenes.guild.response_guidance = "频道职责".into();
+        assert_eq!(qq_contact_agent(&bot, &private), "private-agent");
+        assert_eq!(qq_contact_agent(&bot, &group), "group-agent");
+        assert_eq!(qq_contact_agent(&bot, &guild), "guild-agent");
+        assert_eq!(qq_scene_guidance(&bot, &group), "群规");
+        assert_eq!(qq_scene_guidance(&bot, &guild), "频道职责");
+        assert!(!qq_contact_enabled(&bot, &private));
+        let enabled = QqContactOverride { enabled: Some(true), ..Default::default() };
+        bot.qq_scenes.private.contacts.insert(private.id.clone(), QqContactOverride {
+            response_guidance: Some("私信偏好".into()), allow_send_files: Some(true), ..enabled.clone()
+        });
+        bot.qq_scenes.guild.contacts.insert(guild.id.clone(), enabled.clone());
+        bot.qq_scenes.group.contacts.insert(group.id.clone(), enabled);
+        assert_eq!(qq_scene_guidance(&bot, &private), "私信偏好");
+        assert_eq!(qq_contact_tool_access(&bot, &private), QqToolAccess::Off);
+        assert!(qq_contact_files_allowed(&bot, &private));
+        bot.qq_scenes.private.allow_send_files = false;
+        assert!(!qq_contact_files_allowed(&bot, &private));
+        assert!(!qq_contact_files_allowed(&bot, &group));
+        bot.qq_scenes.private.enabled = false;
+        assert!(!qq_contact_enabled(&bot, &private));
+        assert!(qq_contact_enabled(&bot, &group));
+        bot.qq_scenes.guild.tool_access = QqToolAccess::Manage;
+        assert_eq!(qq_contact_tool_access(&bot, &guild), QqToolAccess::Read);
+        bot.qq_scenes.guild.contacts.entry(guild.id.clone()).or_default().tool_access = Some(QqToolAccess::Manage);
+        assert_eq!(qq_contact_tool_access(&bot, &guild), QqToolAccess::Manage);
+        assert!(!qq_board_allowed(&bot, &guild, "board-a"));
+        bot.qq_scenes.guild.tool_access = QqToolAccess::Read;
+        assert_eq!(qq_contact_tool_access(&bot, &guild), QqToolAccess::Read);
+        bot.qq_scenes.guild.enabled = false;
+        assert_eq!(qq_contact_tool_access(&bot, &guild), QqToolAccess::Off);
+        assert!(qq_contact_enabled(&bot, &group));
+    }
+
+    #[tokio::test]
+    async fn qq_scene_mention_requires_an_actual_at_even_while_present() {
+        let state = remote_im_test_state();
+        let (mut bot, group) = qq_scene_fixture("group");
+        bot.qq_scenes.group.contacts.insert(group.id.clone(), QqContactOverride {
+            enabled: Some(true), ..Default::default()
+        });
+        let config = AppConfig { remote_im_channels: vec![bot], ..Default::default() };
+        write_config(&state.config_path, &config).expect("save robot");
+        state_service_upsert_remote_im_contact(&state, &group).expect("save group");
+        let key = remote_im_group_reply_state_key(&state, &group.id);
+        let mut mention_id = None;
+        for mentioned in [false, true, false] {
+            let input = qq_scene_input(&group, serde_json::json!({"qqGroupAt": mentioned}));
+            if mentioned { mention_id = input.platform_message_id.clone(); }
+            let result = remote_im_enqueue_message_internal(input, &state).await.expect("group ingress");
+            assert_eq!(result.activate_assistant, mentioned, "群聊只接受真实 @");
+            let store = lock_remote_im_inspection_schedule_store();
+            let scheduled = store.next_inspection.get(&key);
+            if let Some(id) = mention_id.as_deref() {
+                let current = scheduled.expect("@ must schedule inspection");
+                assert_eq!(current.kind, RemoteImGroupReplyTimerKind::Mention);
+                let sender = current.event.sender_info.as_ref().expect("current gateway sender");
+                assert_eq!(sender.platform_message_id.as_deref(), Some(id));
+            } else {
+                assert!(scheduled.is_none());
+            }
+        }
+        clear_remote_im_debounces_for_contact(&state, &group.id).expect("clear test timer");
+    }
+
+    #[tokio::test]
+    async fn qq_guild_gateway_events_share_one_chat_but_reply_to_each_original_board() {
+        let state = remote_im_test_state();
+        let (mut bot, mut guild) = qq_scene_fixture("guild");
+        guild.remote_contact_id = "123".into();
+        bot.qq_scenes.guild.contacts.insert(
+            guild.id.clone(),
+            QqContactOverride {
+                enabled: Some(true),
+                board_ids: vec!["11".into(), "22".into()],
+                ..Default::default()
+            },
+        );
+        let config = AppConfig {
+            remote_im_channels: vec![bot.clone()],
+            ..Default::default()
+        };
+        state_write_config_cached(&state, &config).expect("保存合成机器人");
+        state_service_upsert_remote_im_contact(&state, &guild).expect("登记频道");
+        let (_, id, bound) = remote_im_resolve_contact_session_target_atomic(
+            &state, &guild.id, guild.clone(),
+        )
+        .expect("绑定频道会话");
+        // 占住会话，让两条生产格式的入站都走普通队列，不启动模型或真实发送。
+        set_conversation_runtime_state(&state, &id, MainSessionState::AssistantStreaming)
+            .expect("模拟已有轮次");
+        let cases = [("11", "msg-a", "甲"), ("22", "msg-b", "乙")];
+        for (board, msg, text) in cases {
+            let raw = serde_json::json!({
+                "id":msg, "guild_id":"123", "channel_id":board, "content":text,
+                "author":{"id":"789", "username":"成员"}
+            });
+            let scene = QqOfficialInboundScene::Channel;
+            let sender = qq_official_parse_inbound_identity(&raw, scene).expect("解析频道事件");
+            let input = qq_official_build_enqueue_input(
+                &bot, &sender, &raw, vec![ChatIngressPart::Text { text: text.into() }], scene, false,
+            );
+            let accepted = remote_im_enqueue_message_internal(input, &state).await.expect("投递");
+            assert!(accepted.activate_assistant);
+            assert_eq!(accepted.conversation_id, id);
+        }
+        set_conversation_runtime_state(&state, &id, MainSessionState::Idle).expect("释放会话");
+        for (board, msg, text) in cases {
+            let batch = claim_next_event_for_conversation(&state, &id)
+                .expect("认领普通队列").expect("各板块各自一轮");
+            assert_eq!(batch.len(), 1);
+            assert_eq!(batch[0].queue_mode, ChatQueueMode::Normal);
+            let sources = collect_remote_im_sources_matching(&batch, &[true], |_| true);
+            assert_eq!(qq_check_activation(&state, &id, &batch, &sources), Ok(false));
+            let prompt = qq_guild_round_prompt(&id, &batch, &sources)
+                .expect("组装频道输入").expect("频道模型输入");
+            assert_eq!(prompt.latest_user_text, format!("成员：{text}"));
+            set_conversation_remote_im_activation_sources(&state, &id, sources).expect("记录本轮来源");
+            let source = resolve_remote_im_auto_send_source(&state, &id, true)
+                .expect("解析自动回复").expect("唯一有效来源");
+            assert_eq!(source.qq_message_id.as_deref(), Some(msg));
+            let delivery = qq_reply_delivery(&bound, &source).expect("解析回源板块");
+            assert_eq!(delivery.remote_contact_type, "channel");
+            assert_eq!(delivery.remote_contact_id, board);
+            release_conversation_processing_claim(&state, &id).expect("结束本轮");
+        }
+        assert!(!conversation_has_pending_queue_events(&state, &id).expect("查询队列"));
+    }
+
+    #[tokio::test]
+    async fn qq_scene_closed_or_mismatched_board_cannot_enter_the_guild_conversation() {
+        let state = remote_im_test_state();
+        let (mut bot, guild) = qq_scene_fixture("guild");
+        bot.qq_scenes.guild.contacts.insert(guild.id.clone(), QqContactOverride {
+            enabled: Some(true), board_ids: vec!["a".into()], ..Default::default()
+        });
+        let valid = qq_scene_input(&guild, serde_json::json!({"guildId":"remote-guild", "channelId":"a"}));
+        assert!(qq_accept_inbound(&bot, &guild, &valid));
+        let config = AppConfig { remote_im_channels: vec![bot], ..Default::default() };
+        write_config(&state.config_path, &config).expect("save robot");
+        state_service_upsert_remote_im_contact(&state, &guild).expect("save guild");
+        for meta in [serde_json::json!({"guildId":"other", "channelId":"a"}),
+                     serde_json::json!({"guildId":"remote-guild", "channelId":"b"}),
+                     serde_json::json!({"guildId":"remote-guild"})] {
+            let input = qq_scene_input(&guild, meta);
+            let result = remote_im_enqueue_message_internal(input, &state).await.expect("guild ingress");
+            assert!(!result.activate_assistant && result.event_id.is_empty());
+            assert!(remote_im_get_contact_by_id(&state, &guild.id).expect("contact").bound_conversation_id.is_none());
+        }
+    }
+
+    #[test]
+    fn qq_scene_cross_kind_and_cross_bot_settings_reject_the_entire_change() {
+        let state = remote_im_test_state();
+        let (bot, private) = qq_scene_fixture("private");
+        let (_, group) = qq_scene_fixture("group");
+        let mut other = private.clone();
+        other.id = "other".into();
+        other.channel_id = "channel-b".into();
+        for contact in [&private, &group, &other] {
+            state_service_upsert_remote_im_contact(&state, contact).expect("save contact");
+        }
+        let base = AppConfig { remote_im_channels: vec![bot], ..Default::default() };
+        let mut next = base.clone();
+        let grant = QqContactOverride { enabled: Some(true), ..Default::default() };
+        next.remote_im_channels[0].qq_scenes.private.contacts.insert(private.id.clone(), grant.clone());
+        assert!(qq_validate_scene_changes(&state, &base, &next).expect("valid grant"));
+        for foreign in [&group, &other] {
+            let mut invalid = next.clone();
+            invalid.remote_im_channels[0].qq_scenes.private.contacts.insert(foreign.id.clone(), grant.clone());
+            assert!(qq_validate_scene_changes(&state, &base, &invalid).is_err());
+            let input = serde_json::from_value(serde_json::json!({
+                "contactIds": [private.id, foreign.id], "allowCommunication": true
+            })).expect("batch input");
+            assert!(remote_im_batch_patch_contact_settings_inner(&state, input).is_err());
+            assert!(!remote_im_get_contact_by_id(&state, &private.id).expect("contact").allow_receive);
+        }
+        let input = RemoteImContactAllowSendUpdateInput { contact_id: private.id.clone(), allow_send: true };
+        assert!(remote_im_update_contact_allow_send_inner(&state, input).is_err());
+        assert!(!remote_im_get_contact_by_id(&state, &private.id).expect("unchanged").allow_send);
     }
 
     fn remote_im_test_group_enqueue_input(
@@ -2437,6 +2991,9 @@
         remote_im_writeback_group_intermediate_to_secretary(
             &state,
             &RemoteImActivationSource {
+                qq_board_id: None,
+                qq_message_id: None,
+                qq_conversation_id: None,
                 channel_id: contact.channel_id.clone(),
                 platform: RemoteImPlatform::OnebotV11,
                 remote_contact_type: "group".to_string(),
@@ -3702,11 +4259,7 @@
             enabled: true,
             credentials: serde_json::json!({}),
             receive_files: false,
-            streaming_send: false,
-            show_tool_calls: false,
-            filter_markdown: false,
-            allow_send_files: false,
-            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+            ..Default::default()
         });
         state_write_config_cached(&state, &config).expect("seed trusted config cache");
         std::fs::remove_file(&state.config_path).expect("remove config file");
@@ -5976,11 +6529,7 @@
             enabled: true,
             credentials: serde_json::json!({ "mockSend": true }),
             receive_files: false,
-            streaming_send: false,
-            show_tool_calls: false,
-            filter_markdown: false,
-            allow_send_files: false,
-            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+            ..Default::default()
         };
         state_write_config_cached(
             &state,
@@ -5996,6 +6545,9 @@
         contact.remote_contact_id = "group-round-send".to_string();
         state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
         let source = RemoteImActivationSource {
+            qq_board_id: None,
+            qq_message_id: None,
+            qq_conversation_id: None,
             channel_id: contact.channel_id.clone(),
             platform: contact.platform.clone(),
             remote_contact_type: contact.remote_contact_type.clone(),
@@ -6790,6 +7342,9 @@
         spawn_remote_im_auto_send_intermediate_text(
             state.clone(),
             RemoteImActivationSource {
+                qq_board_id: None,
+                qq_message_id: None,
+                qq_conversation_id: None,
                 channel_id: channel_id.to_string(),
                 platform: RemoteImPlatform::OnebotV11,
                 remote_contact_type: "group".to_string(),
@@ -6881,6 +7436,9 @@
         };
 
         let source = RemoteImActivationSource {
+            qq_board_id: None,
+            qq_message_id: None,
+            qq_conversation_id: None,
             channel_id: channel_id.to_string(),
             platform: RemoteImPlatform::OnebotV11,
             remote_contact_type: "group".to_string(),
@@ -6949,6 +7507,9 @@
         let err = remote_im_auto_send_assistant_reply_to_source(
             &state,
             &RemoteImActivationSource {
+                qq_board_id: None,
+                qq_message_id: None,
+                qq_conversation_id: None,
                 channel_id: channel_id.to_string(),
                 platform: RemoteImPlatform::OnebotV11,
                 remote_contact_type: "group".to_string(),

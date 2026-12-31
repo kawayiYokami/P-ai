@@ -18,6 +18,7 @@ enum BuiltinToolRuntimeScope {
     LocalMainChatOnly,
     DeepRecallDelegate,
     ResolvedTimerConversation,
+    BoundQqContact,
     BoundContactWithFileSending,
     NotRemoteGroup,
     NeverAttach,
@@ -378,6 +379,20 @@ const BUILTIN_TOOL_POLICY_TABLE: &[BuiltinToolPolicy] = &[
         visible_in_permission_lists: false,
     },
     BuiltinToolPolicy {
+        id: "qq_group",
+        permission_class: BuiltinToolPermissionClass::ContactCapabilityExempt,
+        runtime_scope: BuiltinToolRuntimeScope::BoundQqContact,
+        prompt_rule_id: None,
+        visible_in_permission_lists: false,
+    },
+    BuiltinToolPolicy {
+        id: "qq_channel",
+        permission_class: BuiltinToolPermissionClass::ContactCapabilityExempt,
+        runtime_scope: BuiltinToolRuntimeScope::BoundQqContact,
+        prompt_rule_id: None,
+        visible_in_permission_lists: false,
+    },
+    BuiltinToolPolicy {
         id: "contact_send_files",
         permission_class: BuiltinToolPermissionClass::ContactCapabilityExempt,
         runtime_scope: BuiltinToolRuntimeScope::BoundContactWithFileSending,
@@ -456,7 +471,7 @@ fn builtin_tool_visible_in_permission_lists_from_policy(tool_id: &str) -> bool {
 
 fn runtime_tool_origin_scope_from_contact_type(contact_type: &str) -> RuntimeToolOriginScope {
     match contact_type.trim().to_ascii_lowercase().as_str() {
-        "group" => RuntimeToolOriginScope::RemoteGroup,
+        "group" | "channel" | "guild" => RuntimeToolOriginScope::RemoteGroup,
         "private" | "direct" | "single" => RuntimeToolOriginScope::RemotePrivate,
         _ => RuntimeToolOriginScope::Unknown,
     }
@@ -506,6 +521,8 @@ fn builtin_tool_runtime_unavailable_reason(
             Some("委托会话禁止增删定时器".to_string())
         }
         BuiltinToolRuntimeScope::ResolvedTimerConversation => None,
+        // 具体工具还须通过 RuntimeToolPolicy.qq_tool 的本轮来源与对象授权校验。
+        BuiltinToolRuntimeScope::BoundQqContact => None,
         BuiltinToolRuntimeScope::BoundContactWithFileSending if contact_send_files_allowed => None,
         BuiltinToolRuntimeScope::BoundContactWithFileSending => {
             Some("本轮没有可发送文件的有效联系人绑定".to_string())

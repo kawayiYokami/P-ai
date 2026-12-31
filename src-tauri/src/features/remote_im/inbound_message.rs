@@ -39,6 +39,9 @@ fn resolve_channel_config(
     if !channel.enabled {
         return Err(format!("远程IM渠道未启用: {channel_id}"));
     }
+    if channel.platform != input.platform {
+        return Err("远程消息平台与渠道不匹配".to_string());
+    }
     Ok((channel_id, channel))
 }
 
@@ -282,7 +285,7 @@ fn ensure_remote_im_contact_conversation_id(
     state: &AppState,
     contact: &mut RemoteImContact,
 ) -> Result<String, String> {
-    let binding_agent_id = match resolve_contact_agent_id(state, contact.bound_agent_id.as_deref()) {
+    let binding_agent_id = match remote_im_resolve_bound_agent(state, contact) {
         Ok(agent_id) => Some(agent_id),
         Err(err) => {
             runtime_log_warn(format!(
@@ -435,10 +438,7 @@ fn sync_remote_im_contact_conversation_binding(
             ));
             return Ok(());
         }
-        let agent_id = match resolve_contact_agent_id(
-            state,
-            authoritative_contact.bound_agent_id.as_deref(),
-        ) {
+        let agent_id = match remote_im_resolve_bound_agent(state, &authoritative_contact) {
             Ok(agent_id) => agent_id,
             Err(err) => {
                 runtime_log_warn(format!(
@@ -629,7 +629,7 @@ fn resolve_contact_session_target(
         remote_im_resolve_effective_route_mode(&runtime_snapshot.config, contact);
     contact.route_mode = effective_route_mode.clone();
 
-    let agent_id = resolve_contact_agent_id(state, contact.bound_agent_id.as_deref())?;
+    let agent_id = remote_im_resolve_bound_agent(state, contact)?;
     contact.bound_agent_id = Some(agent_id.clone());
     let conversation_id = ensure_remote_im_contact_conversation_id(state, contact)?;
     Ok((agent_id, conversation_id))

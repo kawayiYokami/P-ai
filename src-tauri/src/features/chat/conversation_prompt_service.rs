@@ -1086,6 +1086,16 @@ impl ConversationPromptService {
                     .tool_unavailable_reason("question")
                     .is_none(),
             ));
+            if remote_contact_type.is_some() && conversation_is_remote_im_contact(conversation) {
+                if let Some(contact) = conversation_service_v2().find_remote_im_contact_by_conversation(state, conversation).ok().flatten()
+                    .filter(|contact| contact.platform == RemoteImPlatform::QqOfficial)
+                {
+                    let guidance = effective_remote_im_channel_response_guidance(state, &contact);
+                    if !guidance.is_empty() {
+                        blocks.push(format!("<qq_response_guidance>\n{guidance}\n</qq_response_guidance>"));
+                    }
+                }
+            }
             if let Some(log_stage) = stage_logger {
                 log_stage("prepare_context.interface_ready");
             }

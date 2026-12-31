@@ -50,6 +50,17 @@ fn remote_im_handle_persisted_event_after_history_flush_runtime(
         latest_message_id.as_deref(),
         now,
     );
+    // QQ 频道仅凭当前网关事件及获准子频道激活，不进入群聊在场、静默与巡检状态机。
+    if contact.platform == RemoteImPlatform::QqOfficial {
+        let config = state_read_config_cached(state)?;
+        let Some(channel) = remote_im_channel_by_id(&config, &contact.channel_id) else { return Ok(false); };
+        if !qq_contact_enabled(channel, &contact) { return Ok(false); }
+        if contact.remote_contact_type == "guild" {
+            let board = event.messages.first().and_then(|m| m.provider_meta.as_ref())
+                .and_then(|m| m.get("channelId")).and_then(Value::as_str);
+            return Ok(event.activate_assistant && board.is_some_and(|id| qq_board_allowed(channel, &contact, id)));
+        }
+    }
     // 秘书巡检已经判定并搬运过的引导消息直接放行：再跑一次入场判定会把激活翻回
     // false（点名关键词可能已不在片段里，在场状态也可能刚被下场计时清掉）。
     if remote_im_event_is_guided_direct_dispatch(event) {
@@ -183,6 +194,10 @@ fn remote_im_finalize_round_completion(
         else {
             continue;
         };
+        // QQ 私聊和频道只响应真实入站，不进入群聊的在场计时和待回复巡检。
+        if contact.platform == RemoteImPlatform::QqOfficial && contact.remote_contact_type != "group" {
+            continue;
+        }
         let patience_seconds =
             remote_im_channel_behavior_settings_for_contact(state, &contact).patience_seconds;
         resolved_contacts.push((source.clone(), contact, patience_seconds));

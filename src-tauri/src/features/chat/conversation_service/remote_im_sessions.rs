@@ -1186,6 +1186,10 @@ impl ConversationServiceV2 {
             if !channel.enabled {
                 return Err(format!("远程 IM 渠道未启用: {}", contact.channel_id));
             }
+            // 通知并非对 QQ 当前事件的应答，即使此时有另一轮正在执行也不能借它的来源。
+            if contact.platform == RemoteImPlatform::QqOfficial || channel.platform == RemoteImPlatform::QqOfficial {
+                return Err(QQ_NO_PROACTIVE_SEND.to_string());
+            }
             if !contact.allow_send {
                 return Err("当前联系人不允许发送消息".to_string());
             }

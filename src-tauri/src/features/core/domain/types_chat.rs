@@ -252,6 +252,15 @@ struct RemoteImMessageSource {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct RemoteImActivationSource {
+    /// 本轮来自的 QQ 子频道，不参与顶层频道的联系人绑定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    qq_board_id: Option<String>,
+    /// QQ 实际激活事件的消息 ID，不能从会话历史或被动回复缓存反推。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    qq_message_id: Option<String>,
+    /// 异步逐轮发送可能晚于槽清理；仅在内存中保留触发时绑定的会话，用于识别改绑。
+    #[serde(skip)]
+    qq_conversation_id: Option<String>,
     channel_id: String,
     platform: RemoteImPlatform,
     remote_contact_type: String,
@@ -1201,6 +1210,8 @@ struct ConversationRuntimeSlot {
     state: MainSessionState,
     pending_queue: std::collections::VecDeque<ChatPendingEvent>,
     stream_cache: ConversationStreamRuntimeCache,
+    /// 只随本轮所有权设置，不能从没有远程来源反推本机输入。
+    local_qq_guild_turn: bool,
     active_remote_im_activation_sources: Vec<RemoteImActivationSource>,
     active_remote_im_assistant_context: Option<RemoteImConversationAssistantContext>,
     /// 计划模式。三个模式字段互斥，同一时刻最多一个为真。
@@ -1279,6 +1290,7 @@ impl Default for ConversationRuntimeSlot {
             state: MainSessionState::Idle,
             pending_queue: std::collections::VecDeque::new(),
             stream_cache: ConversationStreamRuntimeCache::default(),
+            local_qq_guild_turn: false,
             active_remote_im_activation_sources: Vec::new(),
             active_remote_im_assistant_context: None,
             plan_mode: false,

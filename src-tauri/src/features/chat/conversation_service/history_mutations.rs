@@ -178,6 +178,7 @@ impl ConversationServiceV2 {
         let Some(requested_conversation_id) = requested_conversation_id.as_deref() else {
             return Err("conversationId is required.".to_string());
         };
+        qq_check_local_write(state, requested_conversation_id)?;
         with_conversation_mutation(
             state,
             requested_conversation_id,
@@ -554,6 +555,9 @@ impl ConversationServiceV2 {
             .ok_or_else(|| "目标远程联系人不存在".to_string())?;
         if contact.bound_conversation_id.as_deref().map(str::trim) != Some(target_conversation_id) {
             return Err("远程联系人与目标会话不匹配".to_string());
+        }
+        if contact.platform == RemoteImPlatform::QqOfficial {
+            return Err(QQ_NO_PROACTIVE_SEND.to_string());
         }
         if !contact.allow_send {
             return Err("当前联系人不允许发送消息".to_string());

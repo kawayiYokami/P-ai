@@ -11,6 +11,19 @@ fn remote_im_activation_source_from_sender(
     sender: &RemoteImMessageSource,
 ) -> RemoteImActivationSource {
     RemoteImActivationSource {
+        qq_board_id: None,
+        qq_conversation_id: None,
+        // 群秘书的 Guided 事件沿用触发者 sender_info；搬运片段可含多条历史，不能倒查。
+        qq_message_id: if sender.platform == RemoteImPlatform::QqOfficial {
+            sender
+                .platform_message_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+        } else {
+            None
+        },
         channel_id: sender.channel_id.trim().to_string(),
         platform: sender.platform.clone(),
         remote_contact_type: sender.remote_contact_type.trim().to_string(),
@@ -74,20 +87,36 @@ fn collect_remote_im_sources_matching(
     matches: impl Fn(&ChatPendingEvent) -> bool,
 ) -> Vec<RemoteImActivationSource> {
     let mut activated_remote_im_sources = Vec::<RemoteImActivationSource>::new();
-    let mut activated_remote_im_source_keys = std::collections::HashSet::<String>::new();
+    let mut activated_remote_im_source_keys = std::collections::HashMap::<String, usize>::new();
     for (event, should_activate) in events.iter().zip(event_activate_flags.iter().copied()) {
-        if !should_activate
-            || !matches!(event.source, ChatEventSource::RemoteIm)
-            || !matches(event)
+        if !should_activate || !matches!(event.source, ChatEventSource::RemoteIm) || !matches(event)
         {
             continue;
         }
         let Some(sender) = event.sender_info.as_ref() else {
             continue;
         };
-        let source = remote_im_activation_source_from_sender(sender);
-        let source_key = remote_im_activation_source_key(&source);
-        if activated_remote_im_source_keys.insert(source_key) {
+        let mut source = remote_im_activation_source_from_sender(sender);
+        if source.platform == RemoteImPlatform::QqOfficial {
+            source.qq_conversation_id = Some(event.conversation_id.trim().to_owned());
+        }
+        let mut source_key = remote_im_activation_source_key(&source);
+        if source.platform == RemoteImPlatform::QqOfficial && source.remote_contact_type == "guild"
+        {
+            source.qq_board_id = qq_guild_event_board(event).map(str::to_owned);
+            // 同一轮跨板块触发时保留多个来源，不能把整轮回复投给第一个板块。
+            source_key.push_str(&format!(
+                "::{}",
+                source.qq_board_id.as_deref().unwrap_or_default()
+            ));
+        }
+        if let Some(&index) = activated_remote_im_source_keys.get(&source_key) {
+            // 合并同一来源的连续消息时只认这一批实际激活事件，绝不查会话历史。
+            if source.platform == RemoteImPlatform::QqOfficial {
+                activated_remote_im_sources[index] = source;
+            }
+        } else {
+            activated_remote_im_source_keys.insert(source_key, activated_remote_im_sources.len());
             activated_remote_im_sources.push(source);
         }
     }

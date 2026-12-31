@@ -281,6 +281,7 @@ const CHAT_CONVERSATION_MESSAGE_APPENDED_EVENT: &str = "easy-call:conversation-m
 const CHAT_CONVERSATION_OVERVIEW_UPDATED_EVENT: &str = "easy-call:conversation-overview-updated";
 const GOAL_CONTINUE_DISPLAY_TEXT: &str = "继续完成目标";
 
+include!("scheduler/qq_chat_activation.rs");
 include!("scheduler/queue_management.rs");
 include!("scheduler/active_dispatch_sync.rs");
 include!("scheduler/stream_runtime.rs");
@@ -430,6 +431,9 @@ fn set_conversation_runtime_state(
         let slot = conversation_slot_mut(&mut slots, conversation_id);
         let old_state = slot.state.clone();
         slot.state = new_state.clone();
+        if new_state == MainSessionState::Idle {
+            slot.local_qq_guild_turn = false;
+        }
         slot.last_activity_at = now_iso();
 
         let old_state_cn = match &old_state {
@@ -1194,6 +1198,12 @@ fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> Dispat
         round.activating_assistant_message_id = activating_assistant_message_id;
         round.activations = activations;
         round.guided_event_ids = guided_event_ids;
+        // 模型只能看到本批真正获准激活的频道事件，而不是同板块全部入队内容。
+        for (event, activated) in round.events.iter_mut().zip(event_activate_flags) {
+            if qq_queue_sender(event).is_some_and(|source| source.remote_contact_type == "guild") {
+                event.activate_assistant = activated;
+            }
+        }
         round.activated_remote_im_sources = activated_remote_im_sources;
         round.remote_im_skip_decision = remote_im_skip_decision;
         Ok(HookOutcome::Next(DispatchState::PrepareContext))
@@ -1482,8 +1492,19 @@ async fn activate_main_assistant(
 ) -> Result<ActivatedAssistantResult, String> {
     // 这里不再看截止时间：它只管 worker 还没起来的活，已经在出队处判过。
     // worker 起来之后只认结束信号，上一层（写历史之后）已经判过。
+    let local_qq_guild_turn = qq_check_activation(
+        state,
+        conversation_id,
+        parent.as_ref().map_or(&[][..], |round| round.events.as_slice()),
+        &remote_im_activation_sources,
+    )?;
     let mut runtime_context = runtime_context.unwrap_or_default();
-    if runtime_context.bound_remote_im_activation_source.is_none() {
+    // QQ 只认本批来源；其他平台保留原有的上下文传递语义。
+    if local_qq_guild_turn
+        || remote_im_activation_sources.iter().any(|source| source.platform == RemoteImPlatform::QqOfficial)
+        || runtime_context.bound_remote_im_activation_source.as_ref()
+            .is_none_or(|source| source.platform == RemoteImPlatform::QqOfficial)
+    {
         runtime_context.bound_remote_im_activation_source =
             resolve_bound_remote_im_activation_source(&remote_im_activation_sources);
     }
@@ -1562,7 +1583,12 @@ async fn activate_main_assistant(
     )?;
     // 本轮所有权令牌：收尾只认它。停止命令会当场交还它、新一轮会换掉它，
     // 两种情况都意味着这一轮的收尾不许再动会话状态与流式缓存。
-    let round_owner = begin_conversation_round_owner(state, conversation_id)?;
+    let round_owner = begin_conversation_round_owner(
+        state,
+        conversation_id,
+        local_qq_guild_turn,
+        &remote_im_activation_sources,
+    )?;
     // 令牌随运行上下文一路带到发送入口：那里要在发请求前自检「本轮是否还持有所有权」。
     // 停止命令认领会把槽上的令牌清掉，两处不一致就是「这一轮已被收走」。
     runtime_context.round_owner = Some(round_owner.clone());
@@ -1583,11 +1609,6 @@ async fn activate_main_assistant(
         state,
         conversation_id,
         MainSessionState::AssistantStreaming,
-    )?;
-    set_conversation_remote_im_activation_sources(
-        state,
-        conversation_id,
-        remote_im_activation_sources.clone(),
     )?;
     if let Some(event_ids) = guided_event_ids.filter(|items| !items.is_empty()) {
         let removed = remove_queue_events_by_ids(state, conversation_id, event_ids)?;
@@ -1859,14 +1880,7 @@ async fn activate_main_assistant(
         weixin_oc_manager().stop_typing(ch_id, contact_id).await;
     }
 
-    if let Err(err) =
-        set_conversation_remote_im_activation_sources(state, conversation_id, Vec::new())
-    {
-        runtime_log_error(format!(
-            "[聊天] 清理远程IM激活来源失败 原因={}",
-            err
-        ));
-    }
+    // 激活来源随令牌在 finish_conversation_round 清理，旧轮次不能擦掉后来者。
     if let Err(err) = set_conversation_remote_im_assistant_context(state, conversation_id, None) {
         runtime_log_error(format!(
             "[聊天] 清理远程IM当前助理失败 原因={}",

@@ -1237,6 +1237,178 @@ fn default_remote_im_channel_receive_files() -> bool {
     true
 }
 
+/// 按权限从小到大排序，取场景上限与对象授权中较小的一项。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", from = "Value")]
+enum QqToolAccess {
+    Off,
+    #[default]
+    Read,
+    Manage,
+}
+
+impl From<Value> for QqToolAccess {
+    fn from(value: Value) -> Self {
+        // 缺省为 Read；显式无效的权限不能变成查询或管理授权。
+        match value.as_str() {
+            Some("read") => Self::Read,
+            Some("manage") => Self::Manage,
+            _ => Self::Off,
+        }
+    }
+}
+
+/// 缺省才用「提及」。显式配置的模式无法识别时，不能借场景默认扩大唤醒范围。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", from = "Value")]
+enum QqActivationMode {
+    #[default]
+    Mention,
+    Always,
+    Keyword,
+    Never,
+}
+
+impl From<Value> for QqActivationMode {
+    fn from(value: Value) -> Self {
+        let mode = value.as_str().unwrap_or_default().trim();
+        match mode.to_ascii_lowercase().as_str() {
+            "mention" => Self::Mention,
+            "always" => Self::Always,
+            "keyword" => Self::Keyword,
+            _ => Self::Never,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", from = "Value")]
+enum QqResponseStrategy {
+    #[default]
+    SmartJudge,
+    AlwaysReply,
+}
+
+impl From<Value> for QqResponseStrategy {
+    fn from(value: Value) -> Self {
+        match value.as_str().map(str::trim) {
+            Some(mode) if mode.eq_ignore_ascii_case("always_reply") => Self::AlwaysReply,
+            _ => Self::SmartJudge,
+        }
+    }
+}
+
+/// 各场景独立按本地 RemoteImContact.id 索引。未指定的值不授予任何新权限。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct QqContactOverride {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response_guidance: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    board_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_access: Option<QqToolAccess>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    activation_mode: Option<QqActivationMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    activation_keywords: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response_strategy: Option<QqResponseStrategy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allow_send_files: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct QqPrivateSettings {
+    enabled: bool,
+    agent_id: String,
+    response_guidance: String,
+    merge_messages: bool,
+    /// 仅为上限，不替联系人打开文件发送权限。
+    allow_send_files: bool,
+    contacts: std::collections::BTreeMap<String, QqContactOverride>,
+}
+
+impl Default for QqPrivateSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            agent_id: String::new(),
+            response_guidance: String::new(),
+            merge_messages: true,
+            allow_send_files: true,
+            contacts: Default::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct QqGroupSettings {
+    enabled: bool,
+    agent_id: String,
+    response_guidance: String,
+    activation_mode: QqActivationMode,
+    activation_keywords: Vec<String>,
+    response_strategy: QqResponseStrategy,
+    behavior: RemoteImChannelBehaviorSettings,
+    allow_send_files: bool,
+    tool_access: QqToolAccess,
+    contacts: std::collections::BTreeMap<String, QqContactOverride>,
+}
+
+impl Default for QqGroupSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            agent_id: String::new(),
+            response_guidance: String::new(),
+            activation_mode: QqActivationMode::default(),
+            activation_keywords: Vec::new(),
+            response_strategy: QqResponseStrategy::default(),
+            behavior: RemoteImChannelBehaviorSettings::default(),
+            allow_send_files: true,
+            tool_access: QqToolAccess::Read,
+            contacts: Default::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct QqGuildSettings {
+    enabled: bool,
+    agent_id: String,
+    response_guidance: String,
+    tool_access: QqToolAccess,
+    contacts: std::collections::BTreeMap<String, QqContactOverride>,
+}
+
+impl Default for QqGuildSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            agent_id: String::new(),
+            response_guidance: String::new(),
+            tool_access: QqToolAccess::Read,
+            contacts: Default::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct QqSceneSettings {
+    private: QqPrivateSettings,
+    group: QqGroupSettings,
+    guild: QqGuildSettings,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RemoteImChannelConfig {
@@ -1262,6 +1434,28 @@ struct RemoteImChannelConfig {
     allow_send_files: bool,
     #[serde(default)]
     behavior_settings: RemoteImChannelBehaviorSettings,
+    #[serde(default)]
+    qq_scenes: QqSceneSettings,
+}
+
+impl Default for RemoteImChannelConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            short_id: None,
+            name: String::new(),
+            platform: RemoteImPlatform::OnebotV11,
+            enabled: true,
+            credentials: Value::Null,
+            receive_files: default_remote_im_channel_receive_files(),
+            streaming_send: false,
+            show_tool_calls: false,
+            filter_markdown: false,
+            allow_send_files: false,
+            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+            qq_scenes: QqSceneSettings::default(),
+        }
+    }
 }
 
 fn default_remote_im_channels() -> Vec<RemoteImChannelConfig> {

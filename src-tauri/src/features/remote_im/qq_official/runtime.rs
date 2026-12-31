@@ -12,6 +12,10 @@ struct QqOfficialRuntimeState {
     connected_at: Option<chrono::DateTime<chrono::Utc>>,
     bot_id: Option<String>,
     last_error: Option<String>,
+    /// 本次连接实际订阅了频道消息意图（来自已成功鉴权的 Identify 档位）。
+    guild_subscribed: bool,
+    /// 本次连接期间是否实际收到过 GROUP_MESSAGE_CREATE（普通群消息事件）。
+    group_full_messages: bool,
 }
 
 /// 网关会话恢复信息，断线重连时用于 Resume。
@@ -21,12 +25,21 @@ struct QqOfficialResumeState {
     last_seq: Option<i64>,
 }
 
-/// 被动回复上下文：记录某联系人最近一条入站消息的 `msg_id` 与已用回复次数。
+/// 机器人、实际发送目标和触发消息共同确定一个窗口，新入站不能覆盖旧轮次。
+type QqPassiveKey = (String, String, String);
+
+/// 被动回复上下文：只记录这一条入站消息的时间与已用回复次数。
 #[derive(Debug, Clone)]
 struct QqOfficialPassiveContext {
     msg_id: String,
     received_at: chrono::DateTime<chrono::Utc>,
     reply_count: u32,
+}
+
+#[derive(Default)]
+struct QqPassiveContexts {
+    entries: std::collections::HashMap<QqPassiveKey, QqOfficialPassiveContext>,
+    last_prune: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 pub struct QqOfficialManager {
@@ -39,12 +52,11 @@ pub struct QqOfficialManager {
     >,
     tokens: std::sync::Arc<tokio::sync::RwLock<std::collections::HashMap<String, QqOfficialTokenCache>>>,
     token_locks: std::sync::Arc<
-        std::sync::Mutex<
+        tokio::sync::Mutex<
             std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>,
         >,
     >,
-    passive_contexts:
-        std::sync::Arc<tokio::sync::RwLock<std::collections::HashMap<String, QqOfficialPassiveContext>>>,
+    passive_contexts: std::sync::Arc<tokio::sync::RwLock<QqPassiveContexts>>,
     port_service: std::sync::Arc<LocalPortServiceCore>,
 }
 
@@ -57,10 +69,8 @@ impl QqOfficialManager {
             )),
             tasks: std::sync::Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
             tokens: std::sync::Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
-            token_locks: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            passive_contexts: std::sync::Arc::new(tokio::sync::RwLock::new(
-                std::collections::HashMap::new(),
-            )),
+            token_locks: std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            passive_contexts: Default::default(),
             port_service: std::sync::Arc::new(LocalPortServiceCore::new()),
         }
     }
@@ -94,6 +104,8 @@ impl QqOfficialManager {
                     Some(chrono::Utc::now())
                 }
             } else {
+                // 连接断开后「已订阅频道」不再成立；群普通消息是观察结果，保留到渠道停止。
+                state.guild_subscribed = false;
                 None
             };
         }
@@ -120,6 +132,36 @@ impl QqOfficialManager {
         self.port_service.add_log(channel_id, level, message).await;
     }
 
+    /// 鉴权完成后记录本次连接实际使用的频道订阅档。
+    async fn set_guild_subscription(&self, channel_id: &str, subscribed: bool) {
+        let mut states = self.states.write().await;
+        let state = states
+            .entry(channel_id.to_string())
+            .or_insert_with(QqOfficialRuntimeState::default);
+        state.guild_subscribed = subscribed;
+    }
+
+    /// 实际收到 GROUP_MESSAGE_CREATE 时记录「平台会投递普通群消息」。
+    async fn mark_group_full_message_observed(&self, channel_id: &str) {
+        let mut states = self.states.write().await;
+        let state = states
+            .entry(channel_id.to_string())
+            .or_insert_with(QqOfficialRuntimeState::default);
+        state.group_full_messages = true;
+    }
+
+    /// 场景实际能力状态：只反映当前连接实际订阅档与实际观察到的事件。
+    pub(crate) async fn scene_status(&self, channel_id: &str) -> QqOfficialSceneStatus {
+        let states = self.states.read().await;
+        let Some(state) = states.get(channel_id) else {
+            return QqOfficialSceneStatus::default();
+        };
+        QqOfficialSceneStatus {
+            guild_subscribed: state.connected && state.guild_subscribed,
+            group_full_messages: state.group_full_messages,
+        }
+    }
+
     #[cfg_attr(test, allow(dead_code))]
     async fn cached_access_token(&self, cache_key: &str) -> Option<String> {
         let tokens = self.tokens.read().await;
@@ -143,10 +185,8 @@ impl QqOfficialManager {
             return Ok(token);
         }
         let refresh_lock = {
-            let mut locks = self
-                .token_locks
-                .lock()
-                .map_err(|_| "锁定 QQ 调用凭证刷新锁失败".to_string())?;
+            // 外层锁用 tokio 互斥量，不会中毒；access_token 的 Err 只剩远端/凭据错误。
+            let mut locks = self.token_locks.lock().await;
             locks
                 .entry(cache_key.clone())
                 .or_insert_with(|| std::sync::Arc::new(tokio::sync::Mutex::new(())))
@@ -169,49 +209,61 @@ impl QqOfficialManager {
         Ok(token)
     }
 
-    fn passive_context_key(channel_id: &str, contact_id: &str) -> String {        format!("{}:{}", channel_id.trim(), contact_id.trim())
+    fn passive_context_key(channel_id: &str, contact_id: &str, msg_id: &str) -> QqPassiveKey {
+        (channel_id.trim().into(), contact_id.trim().into(), msg_id.trim().into())
     }
 
-    /// 记录最近一条入站消息，供出站时作为被动回复目标。
     pub(crate) async fn record_passive_context(
         &self,
         channel_id: &str,
         contact_id: &str,
         msg_id: &str,
     ) {
-        let msg_id = msg_id.trim();
-        let contact_id = contact_id.trim();
-        if channel_id.trim().is_empty() || contact_id.is_empty() || msg_id.is_empty() {
+        let key = Self::passive_context_key(channel_id, contact_id, msg_id);
+        if key.0.is_empty() || key.1.is_empty() || key.2.is_empty() {
             return;
         }
-        self.passive_contexts.write().await.insert(
-            Self::passive_context_key(channel_id, contact_id),
-            QqOfficialPassiveContext {
-                msg_id: msg_id.to_string(),
-                received_at: chrono::Utc::now(),
-                reply_count: 0,
-            },
-        );
+        let now = chrono::Utc::now();
+        let mut contexts = self.passive_contexts.write().await;
+        // 发出时始终逐条检查场景时限。清理只做内存回收，至多每分钟扫一次。
+        if contexts.last_prune.is_none_or(|last| now - last >= chrono::Duration::minutes(1)) {
+            let cutoff = now - chrono::Duration::seconds(QQ_OFFICIAL_C2C_PASSIVE_WINDOW_SECS);
+            contexts.entries.retain(|_, context| context.received_at > cutoff);
+            contexts.last_prune = Some(now);
+        }
+        // 网关重放不能重置已经使用的次数或延长原窗口。
+        contexts.entries.entry(key).or_insert_with(|| QqOfficialPassiveContext {
+            msg_id: msg_id.trim().to_owned(),
+            received_at: now,
+            reply_count: 0,
+        });
     }
 
-    pub(crate) async fn passive_context(
+    async fn passive_context(
         &self,
         channel_id: &str,
         contact_id: &str,
+        msg_id: &str,
     ) -> Option<QqOfficialPassiveContext> {
         self.passive_contexts
             .read()
             .await
-            .get(&Self::passive_context_key(channel_id, contact_id))
+            .entries
+            .get(&Self::passive_context_key(channel_id, contact_id, msg_id))
             .cloned()
     }
 
-    /// 被动回复发送成功后累加已用次数。
-    pub(crate) async fn mark_passive_reply_sent(&self, channel_id: &str, contact_id: &str) {
-        let key = Self::passive_context_key(channel_id, contact_id);
-        if let Some(context) = self.passive_contexts.write().await.get_mut(&key) {
-            context.reply_count = context.reply_count.saturating_add(1);
-        }
+    /// 认领与本轮消息匹配的一个序号。网络结果不确定时也不复用；锁不跨网络请求。
+    async fn claim_passive_reply(
+        &self,
+        reply: &QqOfficialReply<'_>,
+    ) -> Result<QqOfficialPassiveSlot, String> {
+        let key = Self::passive_context_key(reply.channel_id, reply.openid, reply.message_id);
+        let mut contexts = self.passive_contexts.write().await;
+        let context = contexts.entries.get_mut(&key).ok_or("QQ 本轮回复窗口不存在")?;
+        let slot = reply.slot(Some(context))?;
+        context.reply_count += 1;
+        Ok(slot)
     }
 
     async fn stop_channel_inner(&self, channel_id: &str) {
@@ -231,12 +283,18 @@ impl QqOfficialManager {
             }
         }
         self.tokens.write().await.remove(channel_id);
+        self.passive_contexts
+            .write()
+            .await
+            .entries
+            .retain(|(bot, _, _), _| bot != channel_id.trim());
         {
-            let prefix = format!("{}:", channel_id.trim());
-            self.passive_contexts
-                .write()
-                .await
-                .retain(|key, _| !key.starts_with(&prefix));
+            // 渠道停止后清空场景观察，重新启用时必须重新观察，不能沿用上一次连接的结论。
+            let mut states = self.states.write().await;
+            if let Some(state) = states.get_mut(channel_id) {
+                state.guild_subscribed = false;
+                state.group_full_messages = false;
+            }
         }
         self.set_state(channel_id, false, None, None).await;
         self.add_log(channel_id, "info", "[远程IM] QQ官方机器人 渠道已停止")
@@ -296,6 +354,8 @@ impl QqOfficialManager {
             let mut stop_rx = stop_rx;
             let mut stop_watch = stop_rx.clone();
             let mut resume = QqOfficialResumeState::default();
+            // 频道消息意图档位：握手被拒时逐档降级，群聊与单聊始终保持可用。
+            let mut channel_intent = QqOfficialChannelIntentPlan::Public;
             let mut backoff_secs = QQ_OFFICIAL_RECONNECT_MIN_SECS;
             manager
                 .add_log(
@@ -325,6 +385,7 @@ impl QqOfficialManager {
                         &state,
                         &manager,
                         &mut resume,
+                        &mut channel_intent,
                         &mut stop_watch,
                         &mut backoff_secs,
                     ) => ret,
@@ -439,6 +500,7 @@ async fn run_qq_official_ws_once(
     state: &AppState,
     manager: &std::sync::Arc<QqOfficialManager>,
     resume: &mut QqOfficialResumeState,
+    channel_intent: &mut QqOfficialChannelIntentPlan,
     stop_rx: &mut tokio::sync::watch::Receiver<bool>,
     backoff_secs: &mut u64,
 ) -> Result<(), String> {
@@ -458,6 +520,8 @@ async fn run_qq_official_ws_once(
         .await;
 
     let mut identified = false;
+    // 本次连接是否发送过 Identify（Resume 不携带 intents，不能据此判定意图被拒）。
+    let mut sent_identify = false;
     let mut heartbeat_timer = tokio::time::interval(std::time::Duration::from_secs(45));
     heartbeat_timer.tick().await;
 
@@ -521,19 +585,22 @@ async fn run_qq_official_ws_once(
                                             "seq": resume.last_seq,
                                         }
                                     }),
-                                    None => serde_json::json!({
-                                        "op": QQ_OFFICIAL_OP_IDENTIFY,
-                                        "d": {
-                                            "token": identify_token,
-                                            "intents": QQ_OFFICIAL_INTENT_GROUP_AND_C2C,
-                                            "shard": [0, 1],
-                                            "properties": {
-                                                "$os": std::env::consts::OS,
-                                                "$browser": "pai",
-                                                "$device": "pai",
+                                    None => {
+                                        sent_identify = true;
+                                        serde_json::json!({
+                                            "op": QQ_OFFICIAL_OP_IDENTIFY,
+                                            "d": {
+                                                "token": identify_token,
+                                                "intents": channel_intent.intents(),
+                                                "shard": [0, 1],
+                                                "properties": {
+                                                    "$os": std::env::consts::OS,
+                                                    "$browser": "pai",
+                                                    "$device": "pai",
+                                                }
                                             }
-                                        }
-                                    }),
+                                        })
+                                    }
                                 };
                                 ws.send(tokio_tungstenite::tungstenite::Message::Text(
                                     frame.to_string().into(),
@@ -564,9 +631,28 @@ async fn run_qq_official_ws_once(
                                         .set_state(channel_id, true, bot_id, None)
                                         .await;
                                     manager
+                                        .set_guild_subscription(
+                                            channel_id,
+                                            channel_intent.guild_subscribed(),
+                                        )
+                                        .await;
+                                    manager
                                         .add_log(channel_id, "info", "[远程IM] QQ官方机器人 网关鉴权完成")
                                         .await;
+                                    // 登录 READY 后同步一次已加入频道（幂等）；Resume 恢复的连接不会重发 READY。
+                                    if event_name == QQ_OFFICIAL_EVENT_READY {
+                                        qq_official_spawn_guild_sync(
+                                            state.clone(),
+                                            channel.clone(),
+                                            manager.clone(),
+                                        );
+                                    }
                                 } else {
+                                    if event_name == QQ_OFFICIAL_EVENT_GROUP_MESSAGE_CREATE {
+                                        manager
+                                            .mark_group_full_message_observed(channel_id)
+                                            .await;
+                                    }
                                     qq_official_dispatch_event(channel, state, event_name, &data)
                                         .await;
                                 }
@@ -577,13 +663,40 @@ async fn run_qq_official_ws_once(
                             }
                             QQ_OFFICIAL_OP_INVALID_SESSION => {
                                 *resume = QqOfficialResumeState::default();
+                                // READY 之前由 Identify 触发的 op=9 说明订阅了无权限的 intent，
+                                // 降一档重连；群聊与单聊意图始终保留。
+                                if sent_identify && !identified {
+                                    if let Some(next) = channel_intent.fallback() {
+                                        *channel_intent = next;
+                                        return Err(format!(
+                                            "QQ 网关鉴权被拒(op=9)，频道消息意图降级为 {} 后重连",
+                                            next.label()
+                                        ));
+                                    }
+                                }
                                 return Err("QQ 网关会话失效，需要重新鉴权".to_string());
                             }
                             _ => {}
                         }
                     }
-                    tokio_tungstenite::tungstenite::Message::Close(_) => {
-                        return Err("QQ 网关主动关闭连接".to_string());
+                    tokio_tungstenite::tungstenite::Message::Close(frame) => {
+                        let code = frame
+                            .as_ref()
+                            .map(|frame| u16::from(&frame.code))
+                            .unwrap_or_default();
+                        if sent_identify
+                            && !identified
+                            && code == QQ_OFFICIAL_CLOSE_CODE_DISALLOWED_INTENT
+                        {
+                            if let Some(next) = channel_intent.fallback() {
+                                *channel_intent = next;
+                                return Err(format!(
+                                    "QQ 网关因无权限意图关闭连接(4014)，频道消息意图降级为 {} 后重连",
+                                    next.label()
+                                ));
+                            }
+                        }
+                        return Err(format!("QQ 网关主动关闭连接: code={code}"));
                     }
                     _ => {}
                 }

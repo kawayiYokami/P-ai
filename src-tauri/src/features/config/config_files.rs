@@ -241,8 +241,16 @@ fn write_remote_contact_files(config_path: &PathBuf, config: &AppConfig) -> Resu
     let mut wanted = std::collections::HashSet::<String>::new();
     for channel in &config.remote_im_channels {
         let file_name = format!("{}.json", channel.id);
-        let value = serde_json::to_value(channel)
+        let mut value = serde_json::to_value(channel)
             .map_err(|err| format!("序列化远程联系人失败：{err}"))?;
+        // 启动补号可能早于应用版本迁移，不在这里丢弃仍需搬迁的渠道行为。
+        if let Some(fields) = value.as_object_mut() {
+            if channel.platform != RemoteImPlatform::QqOfficial {
+                fields.remove("qqScenes");
+            } else if channel.behavior_settings == RemoteImChannelBehaviorSettings::default() {
+                fields.remove("behaviorSettings");
+            }
+        }
         write_json_value_if_changed(&dir.join(&file_name), &value)?;
         wanted.insert(file_name);
     }

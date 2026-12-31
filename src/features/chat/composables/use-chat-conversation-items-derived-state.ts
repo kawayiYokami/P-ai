@@ -99,6 +99,7 @@ export function useChatConversationItemsDerivedState(bindings: Record<string, an
       kind: "remote_im_contact",
       remoteContactId: String(item.contactId || "").trim(),
       remoteContactDisplayName: String(item.contactDisplayName || "").trim(),
+      remotePlatform: String(item.platform || "").trim() || undefined,
       remoteContactType: String(item.remoteContactType || "").trim() || undefined,
       teamMemberCount: Number(item.teamMemberCount || 0),
       teamMembers: Array.isArray(item.teamMembers) ? item.teamMembers : [],

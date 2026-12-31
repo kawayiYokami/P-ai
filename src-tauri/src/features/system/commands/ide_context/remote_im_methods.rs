@@ -347,6 +347,30 @@ async fn ide_chat_remote_im_weixin_oc_logout_for_web_settings(
     ide_chat_serialize(true)
 }
 
+async fn ide_chat_qq_official_list_guild_boards_for_web_settings(
+    state: &AppState,
+    params: Value,
+) -> Result<Value, String> {
+    let input = ide_chat_parse_param_field::<QqOfficialListGuildBoardsInput>(params, "input")?;
+    ide_chat_serialize(qq_official_list_guild_boards_inner(state, input).await?)
+}
+
+async fn ide_chat_qq_official_scene_status_for_web_settings(
+    _state: &AppState,
+    params: Value,
+) -> Result<Value, String> {
+    let input = ide_chat_parse_param_field::<QqOfficialSceneStatusInput>(params, "input")?;
+    ide_chat_serialize(qq_official_scene_status_inner(input).await?)
+}
+
+async fn ide_chat_qq_official_sync_channel_contacts_for_web_settings(
+    state: &AppState,
+    params: Value,
+) -> Result<Value, String> {
+    let input = ide_chat_parse_param_field::<QqOfficialSyncContactsInput>(params, "input")?;
+    ide_chat_serialize(qq_official_sync_channel_contacts_inner(state, input).await?)
+}
+
 async fn ide_chat_remote_im_weixin_oc_sync_contacts_for_web_settings(
     state: &AppState,
     params: Value,

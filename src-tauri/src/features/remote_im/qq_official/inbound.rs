@@ -1,5 +1,14 @@
 // ==================== QQ 官方机器人：入站事件 ====================
 
+/// 入站事件场景：单聊 / 群聊 / 频道子频道。
+/// 三者的联系人标识来源不同（user_openid / group_openid / channel_id），用枚举避免 bool 猜错。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QqOfficialInboundScene {
+    C2c,
+    Group,
+    Channel,
+}
+
 /// 入站事件解析出的身份与内容信息（不含附件）。
 #[derive(Debug, Clone)]
 struct QqOfficialInboundIdentity {
@@ -11,6 +20,13 @@ struct QqOfficialInboundIdentity {
     remote_contact_name: Option<String>,
     sender_id: String,
     sender_name: String,
+    /// 频道事件携带的 guild_id（群聊与单聊为 None）。
+    guild_id: Option<String>,
+}
+
+/// 只有 `GROUP_AT_MESSAGE_CREATE` 才算群 @；普通群消息与未知/历史事件一律不算 @。
+fn qq_official_event_is_group_at(event_name: &str) -> bool {
+    event_name == QQ_OFFICIAL_EVENT_GROUP_AT_MESSAGE_CREATE
 }
 
 /// 网关 Dispatch 事件分发入口。
@@ -22,10 +38,34 @@ async fn qq_official_dispatch_event(
 ) {
     let result = match event_name {
         QQ_OFFICIAL_EVENT_C2C_MESSAGE_CREATE => {
-            qq_official_parse_and_enqueue_message(channel, state, data, false).await
+            qq_official_parse_and_enqueue_message(
+                channel,
+                state,
+                data,
+                QqOfficialInboundScene::C2c,
+                false,
+            )
+            .await
         }
         QQ_OFFICIAL_EVENT_GROUP_AT_MESSAGE_CREATE | QQ_OFFICIAL_EVENT_GROUP_MESSAGE_CREATE => {
-            qq_official_parse_and_enqueue_message(channel, state, data, true).await
+            qq_official_parse_and_enqueue_message(
+                channel,
+                state,
+                data,
+                QqOfficialInboundScene::Group,
+                qq_official_event_is_group_at(event_name),
+            )
+            .await
+        }
+        QQ_OFFICIAL_EVENT_AT_MESSAGE_CREATE => {
+            qq_official_parse_and_enqueue_message(
+                channel,
+                state,
+                data,
+                QqOfficialInboundScene::Channel,
+                false,
+            )
+            .await
         }
         _ => return,
     };
@@ -57,10 +97,28 @@ async fn qq_official_dispatch_event(
     }
 }
 
+/// 去掉频道入站文本里的 @ 标记（`<@!id>` / `<@id>`），原文仍完整保留在 provider_meta.qqOfficialRaw。
+fn qq_official_strip_channel_mentions(content: &str) -> String {
+    let mut result = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(start) = rest.find("<@") {
+        result.push_str(&rest[..start]);
+        let tail = &rest[start + 2..];
+        let Some(end) = tail.find('>') else {
+            result.push_str(&rest[start..]);
+            rest = "";
+            break;
+        };
+        rest = &tail[end + 1..];
+    }
+    result.push_str(rest);
+    result.trim().to_string()
+}
+
 /// 解析事件的身份、文本与消息类型（纯函数，便于单测）。
 fn qq_official_parse_inbound_identity(
     data: &Value,
-    is_group: bool,
+    scene: QqOfficialInboundScene,
 ) -> Result<QqOfficialInboundIdentity, String> {
     if !data.is_object() {
         return Err("事件数据不是对象".to_string());
@@ -79,56 +137,106 @@ fn qq_official_parse_inbound_identity(
         .unwrap_or("")
         .to_string();
 
-    let (remote_contact_type, remote_contact_id, remote_contact_name, sender_id) = if is_group {
-        let group_openid = data
-            .get("group_openid")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("")
-            .to_string();
-        if group_openid.is_empty() {
-            return Err("群聊事件缺少 group_openid".to_string());
-        }
-        let member_openid = author
-            .get("member_openid")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("")
-            .to_string();
-        // 群名称需要「获取群基本信息」接口，该接口对机器人有白名单限制，一期不做查询。
-        ("group".to_string(), group_openid, None, member_openid)
-    } else {
-        let user_openid = author
-            .get("user_openid")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("")
-            .to_string();
-        if user_openid.is_empty() {
-            return Err("单聊事件缺少 user_openid".to_string());
-        }
-        let contact_name = if username.is_empty() {
-            None
-        } else {
-            Some(username.clone())
+    let (remote_contact_type, remote_contact_id, remote_contact_name, sender_id, guild_id) =
+        match scene {
+            QqOfficialInboundScene::Group => {
+                let group_openid = data
+                    .get("group_openid")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                if group_openid.is_empty() {
+                    return Err("群聊事件缺少 group_openid".to_string());
+                }
+                let member_openid = author
+                    .get("member_openid")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                // 群名称需要「获取群基本信息」接口，该接口对机器人有白名单限制，一期不做查询。
+                (
+                    "group".to_string(),
+                    group_openid,
+                    None,
+                    member_openid,
+                    None,
+                )
+            }
+            QqOfficialInboundScene::C2c => {
+                let user_openid = author
+                    .get("user_openid")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                if user_openid.is_empty() {
+                    return Err("单聊事件缺少 user_openid".to_string());
+                }
+                let contact_name = if username.is_empty() {
+                    None
+                } else {
+                    Some(username.clone())
+                };
+                (
+                    "private".to_string(),
+                    user_openid.clone(),
+                    contact_name,
+                    user_openid,
+                    None,
+                )
+            }
+            QqOfficialInboundScene::Channel => {
+                if author
+                    .get("bot")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    return Err("忽略机器人发出的频道消息".to_string());
+                }
+                let channel_id = data
+                    .get("channel_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                if channel_id.is_empty() {
+                    return Err("频道事件缺少 channel_id".to_string());
+                }
+                let author_id = author
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                let guild_id = data
+                    .get("guild_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string);
+                let guild = guild_id.as_deref().ok_or("频道事件缺少 guild_id")?;
+                qq_query_id(guild)?;
+                qq_query_id(&channel_id)?;
+                ("guild".to_string(), guild.to_string(), None, author_id, guild_id)
+            }
         };
-        (
-            "private".to_string(),
-            user_openid.clone(),
-            contact_name,
-            user_openid,
-        )
-    };
     if sender_id.is_empty() {
         return Err("事件缺少发送者标识".to_string());
     }
 
-    let content = data
+    let raw_content = data
         .get("content")
         .and_then(Value::as_str)
         .map(str::trim)
         .unwrap_or("")
         .to_string();
+    // 频道 AT 消息正文里带 `<@!bot_id>` 形式的提及标记，去掉后再交给模型；原文保留在 provider_meta。
+    let content = match scene {
+        QqOfficialInboundScene::Channel => qq_official_strip_channel_mentions(&raw_content),
+        _ => raw_content,
+    };
     let message_type = data
         .get("message_type")
         .and_then(qq_official_json_i64)
@@ -148,6 +256,7 @@ fn qq_official_parse_inbound_identity(
         remote_contact_name,
         sender_id,
         sender_name,
+        guild_id,
     })
 }
 
@@ -157,7 +266,8 @@ fn qq_official_build_enqueue_input(
     identity: &QqOfficialInboundIdentity,
     data: &Value,
     parts: Vec<ChatIngressPart>,
-    is_group: bool,
+    scene: QqOfficialInboundScene,
+    group_at: bool,
 ) -> RemoteImEnqueueInput {
     let text = parts
         .iter()
@@ -174,9 +284,13 @@ fn qq_official_build_enqueue_input(
         "messageId": identity.message_id,
         "messageType": identity.message_type,
         "messageScene": data.get("message_scene").cloned().unwrap_or(Value::Null),
-        "groupId": if is_group { Value::String(identity.remote_contact_id.clone()) } else { Value::Null },
-        "userOpenId": if is_group { Value::Null } else { Value::String(identity.remote_contact_id.clone()) },
-        "memberOpenId": if is_group { Value::String(identity.sender_id.clone()) } else { Value::Null },
+        "groupId": if scene == QqOfficialInboundScene::Group { Value::String(identity.remote_contact_id.clone()) } else { Value::Null },
+        "userOpenId": if scene == QqOfficialInboundScene::C2c { Value::String(identity.remote_contact_id.clone()) } else { Value::Null },
+        "memberOpenId": if scene == QqOfficialInboundScene::Group { Value::String(identity.sender_id.clone()) } else { Value::Null },
+        "channelId": if scene == QqOfficialInboundScene::Channel { data["channel_id"].clone() } else { Value::Null },
+        "guildId": identity.guild_id.clone().map(Value::String).unwrap_or(Value::Null),
+        // 依据原始事件名区分群 @ 与普通群消息；旧事件/非群事件为 false，不能从正文或场景猜成 @。
+        "qqGroupAt": scene == QqOfficialInboundScene::Group && group_at,
     });
 
     RemoteImEnqueueInput {
@@ -221,9 +335,22 @@ async fn qq_official_parse_and_enqueue_message(
     channel: &RemoteImChannelConfig,
     state: &AppState,
     data: &Value,
-    is_group: bool,
+    scene: QqOfficialInboundScene,
+    group_at: bool,
 ) -> Result<RemoteImEnqueueResult, String> {
-    let identity = qq_official_parse_inbound_identity(data, is_group)?;
+    let identity = qq_official_parse_inbound_identity(data, scene)?;
+
+    // 按网关收件时刻计时；附件处理、排队都占用窗口，不能等调度消费后才登记。
+    let target = if scene == QqOfficialInboundScene::Channel {
+        data.get("channel_id")
+            .and_then(Value::as_str)
+            .ok_or("频道消息缺少来源板块")?
+    } else {
+        &identity.remote_contact_id
+    };
+    qq_official_manager()
+        .record_passive_context(&channel.id, target, &identity.message_id)
+        .await;
 
     let mut parts = Vec::<ChatIngressPart>::new();
     if !identity.content.is_empty() {
@@ -259,13 +386,6 @@ async fn qq_official_parse_and_enqueue_message(
         return Err("事件无可入队内容".to_string());
     }
 
-    let input = qq_official_build_enqueue_input(channel, &identity, data, parts, is_group);
-    let result = remote_im_enqueue_message_internal(input, state).await?;
-    // 被动回复上下文按平台会话标识（openid）记录，必须与出站查询键保持一致。
-    if !identity.message_id.is_empty() && !identity.remote_contact_id.is_empty() {
-        qq_official_manager()
-            .record_passive_context(&channel.id, &identity.remote_contact_id, &identity.message_id)
-            .await;
-    }
-    Ok(result)
+    let input = qq_official_build_enqueue_input(channel, &identity, data, parts, scene, group_at);
+    remote_im_enqueue_message_internal(input, state).await
 }

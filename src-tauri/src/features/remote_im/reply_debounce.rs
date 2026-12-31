@@ -46,6 +46,12 @@ fn remote_im_event_hits_wake(contact: &RemoteImContact, event: &ChatPendingEvent
     let Some(message) = remote_im_event_latest_user_message(event) else {
         return false;
     };
+    if contact.platform == RemoteImPlatform::QqOfficial
+        && message.provider_meta.as_ref().and_then(|meta| meta.get("qqGroupAt"))
+            .and_then(Value::as_bool) == Some(true)
+    {
+        return true;
+    }
     remote_im_keyword_matched(contact, &render_message_content_for_model(message))
 }
 
@@ -866,6 +872,11 @@ fn observe_remote_im_persisted_event(
                 schedule = Some((kind, message.id.clone(), reference));
             }
             Some(current) => {
+                // 同群合批只更新真实入站来源，不改变巡检起点或排期。秘书搬运的
+                // 流水不一定只有一条，不能拿第一条旧消息去回应本次点名。
+                if contact.platform == RemoteImPlatform::QqOfficial {
+                    current.event.sender_info = reference.sender_info;
+                }
                 if hits_mention && current.kind == RemoteImGroupReplyTimerKind::NonMention {
                     // 等常规周期时突然被点名：把这一轮升级成点名，提前看。
                     remote_im_append_contact_log(

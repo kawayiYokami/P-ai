@@ -477,6 +477,16 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
         BuiltinImageGenerateTool { app_state: state.clone() }.provider_tool_definition(),
         BuiltinImageEditTool { app_state: state.clone() }.provider_tool_definition(),
         BuiltinImageToVideoTool { app_state: state.clone() }.provider_tool_definition(),
+        BuiltinQqGroupTool {
+            app_state: state.clone(),
+            session_id: preview_session_id.clone(),
+            turn: RemoteImToolTurn::default(),
+        }.provider_tool_definition(),
+        BuiltinQqChannelTool {
+            app_state: state.clone(),
+            session_id: preview_session_id.clone(),
+            turn: RemoteImToolTurn::default(),
+        }.provider_tool_definition(),
         BuiltinContactSendFilesTool {
             app_state: state.clone(),
             session_id: preview_session_id.clone(),
@@ -567,6 +577,8 @@ fn read_global_tool_schema_cache(_state: Option<&AppState>) -> Vec<CachedRuntime
     Vec::new()
 }
 
+const QQ_GUILD_TOOL_DENIED: &str = "远程 QQ 频道只允许获准的内置 qq_channel 查询";
+
 #[derive(Debug, Clone, Default)]
 struct RuntimeToolPolicy {
     conversation_resolved: bool,
@@ -575,6 +587,10 @@ struct RuntimeToolPolicy {
     main_chat_conversation: bool,
     delegate_conversation: bool,
     remote_reply_delegate: bool,
+    qq_tool: Option<&'static str>,
+    qq_turn: Option<RemoteImToolTurn>,
+    /// 与 qq_tool 独立：来源冲突、撤权时仍是远端频道轮，不能退回普通工具集。
+    remote_qq_guild: bool,
     contact_send_files_allowed: bool,
     origin_scope: RuntimeToolOriginScope,
     /// 当前会话是否为 deeprecall 发起的深度回忆委托（决定检索工具是否挂载）。
@@ -594,8 +610,6 @@ impl RuntimeToolPolicy {
             local_conversation: conversation_is_local_normal_chat(conversation),
             main_chat_conversation: conversation_is_local_main_chat(conversation),
             delegate_conversation: conversation_is_delegate(conversation),
-            remote_reply_delegate: false,
-            contact_send_files_allowed: false,
             origin_scope: if conversation_is_local_normal_chat(conversation) {
                 RuntimeToolOriginScope::Local
             } else if conversation_is_remote_im_contact(conversation) {
@@ -603,12 +617,17 @@ impl RuntimeToolPolicy {
             } else {
                 RuntimeToolOriginScope::Unknown
             },
-            deep_recall_delegate: false,
-            browser_instance_key: None,
+            ..Self::default()
         }
     }
 
     fn tool_unavailable_reason(&self, tool_name: &str) -> Option<String> {
+        if self.remote_qq_guild && tool_name != "qq_channel" {
+            return Some(QQ_GUILD_TOOL_DENIED.to_string());
+        }
+        if matches!(tool_name, "qq_group" | "qq_channel") && self.qq_tool != Some(tool_name) {
+            return Some(format!("{tool_name} 不适用于当前绑定的 QQ 会话"));
+        }
         // 浏览器工具只在「主会话 + 其名下队员」存在实例键；委托、追问、远程会话都没有。
         if BROWSER_TOOL_NAMES.contains(&tool_name) && self.browser_instance_key.is_none() {
             return Some(format!(
@@ -679,9 +698,6 @@ fn runtime_tool_policy_from_session(
                 delegate_conversation: conversation_kind == CONVERSATION_KIND_DELEGATE,
                 remote_reply_delegate: delegate_session_is_remote_reply_delegate(tool_session_id)
                     && conversation_kind == CONVERSATION_KIND_REMOTE_IM_CONTACT,
-                contact_send_files_allowed: false,
-                deep_recall_delegate: false,
-                browser_instance_key: None,
                 origin_scope: if conversation_kind_is_local_chat(conversation_kind) {
                     RuntimeToolOriginScope::Local
                 } else if conversation_kind == CONVERSATION_KIND_REMOTE_IM_CONTACT {
@@ -689,6 +705,7 @@ fn runtime_tool_policy_from_session(
                 } else {
                     RuntimeToolOriginScope::Unknown
                 },
+                ..RuntimeToolPolicy::default()
             },
             conversation_meta.root_conversation_id,
         )
@@ -706,8 +723,18 @@ fn runtime_tool_policy_from_session(
     if policy.delegate_conversation {
         policy.deep_recall_delegate = deep_recall_delegate_conversation(state, &conversation_id);
     }
-    let bound_contact = remote_im_bound_contact_context_from_runtime(state, tool_session_id).ok();
-    if let Some((_channel, contact)) = bound_contact.as_ref() {
+    let Ok(turn) = RemoteImToolTurn::current(state, &conversation_id) else {
+        // 无法读取来源时不能按普通会话开放工具。
+        return RuntimeToolPolicy {
+            remote_qq_guild: true,
+            ..Default::default()
+        };
+    };
+    policy.remote_qq_guild = turn.is_remote_qq_guild();
+    let bound_contact = remote_im_bound_contact_for_turn(state, &conversation_id, &turn).ok();
+    if let Some(RemoteImToolTarget { channel, contact, .. }) = bound_contact.as_ref() {
+        policy.qq_tool = qq_enabled_tool(channel, contact);
+        policy.qq_turn = policy.qq_tool.map(|_| turn);
         let resolved_scope = runtime_tool_origin_scope_from_contact_type(&contact.remote_contact_type);
         policy.origin_scope = if resolved_scope == RuntimeToolOriginScope::Unknown
             && policy.origin_scope == RuntimeToolOriginScope::RemoteUnknown
@@ -731,7 +758,7 @@ fn runtime_tool_policy_from_session(
     if resolve_contact_send_files {
         policy.contact_send_files_allowed = bound_contact
             .as_ref()
-            .map(|(_channel, contact)| contact.allow_send && contact.allow_send_files)
+            .map(|target| remote_im_contact_file_tool_enabled(&target.channel, &target.contact))
             .unwrap_or(false);
     }
     policy
@@ -790,6 +817,10 @@ fn runtime_tool_denied_reason(
     }
     if !selected_api.enable_tools {
         return Some("当前模型未启用工具调用".to_string());
+    }
+    if runtime_policy.remote_qq_guild && !matches!(tool.source, CachedRuntimeToolSource::Builtin) {
+        // 名字相同的 MCP 也不是内置工具。
+        return Some(QQ_GUILD_TOOL_DENIED.to_string());
     }
     if let Some(reason) = runtime_policy.tool_unavailable_reason(tool_name) {
         return Some(reason);
@@ -986,6 +1017,33 @@ fn runtime_builtin_tool_authorization_error(
     tool_restricted_by_agent_permission(current_agent, tool_name)
 }
 
+fn session_checked_tool(
+    state: &AppState,
+    session_id: &str,
+    executor_agent_id: &str,
+    inner: Arc<dyn RuntimeToolDyn>,
+) -> Arc<dyn RuntimeToolDyn> {
+    Arc::new(AuthorizationCheckedRuntimeTool {
+        tool_name: inner.name(),
+        inner,
+        app_state: state.clone(),
+        tool_session_id: session_id.to_owned(),
+        executor_agent_id: executor_agent_id.to_owned(),
+    })
+}
+
+// 旧执行器可能晚于本机轮次抵达。固定工具和 MCP 只读内存态，不为每次调用再查联系人。
+fn remote_qq_guild_tool_restricted(state: &AppState, session: &str) -> bool {
+    let Some(id) = delegate_session_conversation_id(session) else {
+        return false;
+    };
+    lock_conversation_runtime_slots(state).map_or(true, |slots| {
+        slots.get(&id).is_some_and(|slot| {
+            slot.active_remote_im_activation_sources.iter().any(is_qq_guild_activation)
+        })
+    })
+}
+
 impl RuntimeToolDyn for AuthorizationCheckedRuntimeTool {
     fn name(&self) -> String {
         self.inner.name()
@@ -1000,12 +1058,21 @@ impl RuntimeToolDyn for AuthorizationCheckedRuntimeTool {
     }
 
     fn call_json(&self, args_json: String) -> RuntimeToolCallFuture<'_> {
-        if let Some(reason) = runtime_builtin_tool_authorization_error(
-            &self.app_state,
-            &self.tool_name,
-            &self.tool_session_id,
-            &self.executor_agent_id,
-        ) {
+        let denied = if !self.inner.is_mcp_tool()
+            && self.tool_name != ADVISE_TOOL_NAME
+            && builtin_tool_requires_execution_reauthorization(&self.tool_name)
+        {
+            runtime_builtin_tool_authorization_error(
+                &self.app_state,
+                &self.tool_name,
+                &self.tool_session_id,
+                &self.executor_agent_id,
+            )
+        } else {
+            remote_qq_guild_tool_restricted(&self.app_state, &self.tool_session_id)
+                .then(|| QQ_GUILD_TOOL_DENIED.to_string())
+        };
+        if let Some(reason) = denied {
             let tool_name = self.tool_name.clone();
             return Box::pin(async move {
                 Ok(ProviderToolResult::error(format!(
@@ -1023,6 +1090,23 @@ fn discoverable_runtime_tools_for_session(
     state: &AppState,
     tool_session_id: &str,
 ) -> Vec<CachedRuntimeToolSchema> {
+    let policy = runtime_tool_policy_from_session(Some(state), tool_session_id, false);
+    discoverable_runtime_tools_for_policy(state, tool_session_id, &policy)
+}
+
+fn discoverable_runtime_tools_for_policy(
+    state: &AppState,
+    tool_session_id: &str,
+    policy: &RuntimeToolPolicy,
+) -> Vec<CachedRuntimeToolSchema> {
+    // 先按真实来源分流，不触碰工作区或动态 MCP 缓存，也不暴露本机管理参数。
+    if policy.remote_qq_guild {
+        return if policy.qq_tool == Some("qq_channel") {
+            vec![CachedRuntimeToolSchema::builtin(qq_remote_channel_definition())]
+        } else {
+            Vec::new()
+        };
+    }
     let mut discoverable_tools = read_global_tool_schema_cache(Some(state));
     if discoverable_tools.is_empty() {
         runtime_log_debug("[工具] Schema缓存为空，尝试按当前可发现能力重建".to_string());
@@ -1178,7 +1262,8 @@ pub(crate) fn resolve_runtime_tool_definitions(
             None
         }
     };
-    let discoverable_tools = discoverable_runtime_tools_for_session(state, tool_session_id);
+    let discoverable_tools =
+        discoverable_runtime_tools_for_policy(state, tool_session_id, &runtime_tool_policy);
     let resolved = resolve_legal_runtime_tools(
         app_config,
         selected_api,
@@ -1193,7 +1278,7 @@ pub(crate) fn resolve_runtime_tool_definitions(
         .map(|tool| tool.definition)
         .collect();
     // 护航委托额外挂 advise 工具，与装配保持一致。
-    if wheelchair_delegate_tool_session(state, tool_session_id) {
+    if !runtime_tool_policy.remote_qq_guild && wheelchair_delegate_tool_session(state, tool_session_id) {
         definitions.push(advise_provider_tool_definition());
     }
     definitions
@@ -1233,7 +1318,8 @@ pub(crate) async fn assemble_runtime_tools(
             None
         }
     };
-    let discoverable_tools = discoverable_runtime_tools_for_session(state, tool_session_id);
+    let discoverable_tools =
+        discoverable_runtime_tools_for_policy(state, tool_session_id, &runtime_tool_policy);
     let resolved = resolve_legal_runtime_tools(
         app_config,
         selected_api,
@@ -1276,6 +1362,7 @@ pub(crate) async fn assemble_runtime_tools(
                 &descriptor.definition.name,
                 None,
                 Some(&get_tool_builtin_state),
+                runtime_tool_policy.qq_turn.as_ref(),
             ),
             CachedRuntimeToolSource::Mcp {
                 server_id,
@@ -1289,6 +1376,7 @@ pub(crate) async fn assemble_runtime_tools(
                     runtime_tool_name,
                     &descriptor.definition,
                 )
+                .map(|tool| session_checked_tool(state, tool_session_id, &agent.id, tool))
             }
         };
         match executor {
@@ -1349,6 +1437,7 @@ pub(crate) async fn assemble_runtime_tools(
             &descriptor.definition.name,
             Some(&ptc_build),
             None,
+            None,
         );
         match executor {
             Ok(executor) => {
@@ -1401,9 +1490,14 @@ pub(crate) async fn assemble_runtime_tools(
         }
     }
     // 护航委托额外挂一个 advise 工具：建议以结构化参数回来，不再解析正文。
-    if wheelchair_delegate_tool_session(state, tool_session_id) {
+    if !runtime_tool_policy.remote_qq_guild && wheelchair_delegate_tool_session(state, tool_session_id) {
         tool_definitions.push(advise_provider_tool_definition());
-        tools.push(Arc::new(BuiltinAdviseTool {}));
+        tools.push(session_checked_tool(
+            state,
+            tool_session_id,
+            &agent.id,
+            Arc::new(BuiltinAdviseTool {}),
+        ));
         tool_manifest.push(tool_manifest_item(
             "builtin",
             ADVISE_TOOL_NAME,
@@ -1428,6 +1522,7 @@ fn build_builtin_runtime_tool_executor(
     tool_name: &str,
     ptc_build: Option<&PtcExecutorBuildInput>,
     get_tool_builtin_state: Option<&GetToolBuiltinState>,
+    qq_turn: Option<&RemoteImToolTurn>,
 ) -> Result<Arc<dyn RuntimeToolDyn>, String> {
     let executor_agent_id = agent.id.trim().to_string();
     let tool = build_builtin_runtime_tool_instance(
@@ -1439,18 +1534,9 @@ fn build_builtin_runtime_tool_executor(
         tool_name,
         ptc_build,
         get_tool_builtin_state,
+        qq_turn,
     )?;
-    let tool: Arc<dyn RuntimeToolDyn> = Arc::from(tool);
-    if builtin_tool_requires_execution_reauthorization(tool_name) {
-        return Ok(Arc::new(AuthorizationCheckedRuntimeTool {
-            inner: tool,
-            app_state: state.clone(),
-            tool_name: tool_name.to_string(),
-            tool_session_id: tool_session_id.to_string(),
-            executor_agent_id,
-        }));
-    }
-    Ok(tool)
+    Ok(session_checked_tool(state, tool_session_id, &executor_agent_id, Arc::from(tool)))
 }
 
 /// openmcp 无会话执行：不套人格权限复核包装，执行体本身只依赖占位会话键与共享记忆上下文。
@@ -1470,6 +1556,7 @@ fn build_openmcp_builtin_runtime_tool_executor(
         tool_name,
         None,
         None,
+        None,
     )?;
     Ok(Arc::from(tool))
 }
@@ -1483,6 +1570,7 @@ fn build_builtin_runtime_tool_instance(
     tool_name: &str,
     ptc_build: Option<&PtcExecutorBuildInput>,
     get_tool_builtin_state: Option<&GetToolBuiltinState>,
+    qq_turn: Option<&RemoteImToolTurn>,
 ) -> Result<Box<dyn RuntimeToolDyn>, String> {
     let state = state.clone();
     let memory_context = memory_context.cloned();
@@ -1683,6 +1771,16 @@ fn build_builtin_runtime_tool_instance(
         "image_generate" => Box::new(BuiltinImageGenerateTool { app_state: state.clone() }),
         "image_edit" => Box::new(BuiltinImageEditTool { app_state: state.clone() }),
         "image_to_video" => Box::new(BuiltinImageToVideoTool { app_state: state.clone() }),
+        "qq_group" => Box::new(BuiltinQqGroupTool {
+            app_state: state.clone(),
+            session_id: tool_session_id.to_string(),
+            turn: qq_turn.ok_or("缺少本轮 QQ 工具授权")?.clone(),
+        }),
+        "qq_channel" => Box::new(BuiltinQqChannelTool {
+            app_state: state.clone(),
+            session_id: tool_session_id.to_string(),
+            turn: qq_turn.ok_or("缺少本轮 QQ 工具授权")?.clone(),
+        }),
         "contact_send_files" => Box::new(BuiltinContactSendFilesTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
@@ -2088,6 +2186,9 @@ impl RuntimeToolDyn for BuiltinGetMcpTool {
                     "没有匹配到工具：当前会话无法解析，已取消拿取".to_string(),
                 ));
             };
+            if remote_qq_guild_tool_restricted(&app_state, &session_id) {
+                return Ok(ProviderToolResult::error(QQ_GUILD_TOOL_DENIED.to_string()));
+            }
             let cached = read_global_tool_schema_cache(Some(&app_state));
             let mut known_mcp = Vec::<String>::new();
             let mut known_builtin = std::collections::HashSet::<String>::new();
@@ -2743,6 +2844,35 @@ mod tool_assembly_permission_tests {
         let policy = RuntimeToolPolicy::from_conversation(Some(&side_chat));
         let reason = policy.tool_unavailable_reason("question");
         assert!(reason.is_some(), "追问会话必须被 question 工具拒绝");
+    }
+
+    #[test]
+    fn qq_remote_guild_resolver_denies_mcp_even_with_identical_name() {
+        let agent = default_agent();
+        let config = AppConfig::default();
+        let tools = [
+            CachedRuntimeToolSchema::mcp(
+                "other", "other", "qq_channel", None, test_definition("qq_channel"),
+            ),
+            CachedRuntimeToolSchema::builtin(test_definition("get_tool")),
+            CachedRuntimeToolSchema::builtin(test_definition("update_todo")),
+            CachedRuntimeToolSchema::builtin(test_definition("exec")),
+            CachedRuntimeToolSchema::builtin(qq_remote_channel_definition()),
+        ];
+        let mut policy = RuntimeToolPolicy {
+            remote_qq_guild: true,
+            qq_tool: Some("qq_channel"),
+            ..Default::default()
+        };
+        let resolve = |policy: &RuntimeToolPolicy| {
+            resolve_legal_runtime_tools(&config, &test_api(), &agent, policy, None, &tools)
+        };
+        let allowed = resolve(&policy);
+        assert_eq!(allowed.attached.len(), 1);
+        assert_eq!(allowed.attached[0].source, CachedRuntimeToolSource::Builtin);
+        assert_eq!(allowed.attached[0].definition, qq_remote_channel_definition());
+        policy.qq_tool = None;
+        assert!(resolve(&policy).attached.is_empty());
     }
 
     #[test]

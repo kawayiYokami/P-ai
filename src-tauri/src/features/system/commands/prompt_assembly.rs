@@ -284,6 +284,7 @@ fn build_human_interface_environment_block(
         Some(contact_type) if contact_type.trim().eq_ignore_ascii_case("group") => {
             INTERFACE_REMOTE_GROUP_CONTACT_PROMPT_MD.to_string()
         }
+        Some("guild" | "channel") => include_str!("../../../../resources/prompts/interface_qq_guild.md").to_string(),
         Some(_) => INTERFACE_REMOTE_PRIVATE_CONTACT_PROMPT_MD.to_string(),
         // 提问工具只挂在本地主会话，远程会话拿不到它，所以这段只有本地分支按可用性注入。
         None => local_conversation_interface_prompt_text(question_tool_available),
@@ -652,6 +653,9 @@ mod prompt_assembly_tests {
     fn human_interface_remote_contact_type_should_use_bound_activation_source() {
         let conversation = build_test_conversation(Vec::new());
         let sources = vec![RemoteImActivationSource {
+            qq_board_id: None,
+            qq_message_id: None,
+            qq_conversation_id: None,
             channel_id: "channel-a".to_string(),
             platform: RemoteImPlatform::OnebotV11,
             remote_contact_type: "group".to_string(),

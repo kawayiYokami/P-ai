@@ -206,32 +206,82 @@ fn conversation_upsert_final_assistant_message(
     Ok(existing.clone())
 }
 
-fn remote_im_auto_send_source_for_contact_conversation(
+fn remote_im_contact_bound_to_conversation(
     state: &AppState,
     conversation_id: &str,
-) -> Result<Option<RemoteImActivationSource>, String> {
+) -> Result<Option<RemoteImContact>, String> {
     let conversation_id = conversation_id.trim();
     if conversation_id.is_empty() {
         return Ok(None);
     }
-    let contacts = state_service_list_remote_im_contacts(state, None)?;
-    Ok(contacts
-        .iter()
-        .find(|contact| {
-            contact
-                .bound_conversation_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                == Some(conversation_id)
-        })
-        .map(|contact| RemoteImActivationSource {
-            channel_id: contact.channel_id.clone(),
-            platform: contact.platform.clone(),
-            remote_contact_type: contact.remote_contact_type.clone(),
-            remote_contact_id: contact.remote_contact_id.clone(),
-            remote_contact_name: contact.remote_contact_name.clone(),
-        }))
+    let conn = state_db_open(&state.data_path)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT config_json FROM remote_im_contacts
+         WHERE json_extract(config_json, '$.boundConversationId') = ?1 LIMIT 2",
+        )
+        .map_err(|err| format!("准备查询会话绑定失败：{err}"))?;
+    let mut rows = stmt
+        .query(rusqlite::params![conversation_id])
+        .map_err(|err| format!("查询会话绑定失败：{err}"))?;
+    let Some(row) = rows
+        .next()
+        .map_err(|err| format!("读取会话绑定失败：{err}"))?
+    else {
+        return Ok(None);
+    };
+    let json: String = row
+        .get(0)
+        .map_err(|err| format!("读取会话联系人失败：{err}"))?;
+    if rows
+        .next()
+        .map_err(|err| format!("检查会话绑定失败：{err}"))?
+        .is_some()
+    {
+        return Err("会话绑定了多个联系人，无法确定唯一目标".into());
+    }
+    deserialize_remote_im_contact(&conn, &json).map(Some)
+}
+
+/// 绑定只能核对身份；消息 ID 和来源板块只能由本轮入站事件提供。
+fn qq_check_remote_source(
+    channel: &RemoteImChannelConfig,
+    contact: &RemoteImContact,
+    conversation_id: &str,
+    source: &RemoteImActivationSource,
+) -> Result<(), String> {
+    if !qq_contact_enabled(channel, contact) {
+        return Err("QQ 机器人、场景或联系人已停用".into());
+    }
+    if source.platform != RemoteImPlatform::QqOfficial
+        || source.channel_id != contact.channel_id
+        || source.remote_contact_type != contact.remote_contact_type
+        || source.remote_contact_id != contact.remote_contact_id
+        || source.qq_conversation_id.as_deref() != Some(conversation_id.trim())
+        || conversation_id.trim().is_empty()
+        || contact.bound_conversation_id.as_deref().map(str::trim) != Some(conversation_id.trim())
+    {
+        return Err("本轮 QQ 来源与当前绑定不符".into());
+    }
+    if source
+        .qq_message_id
+        .as_deref()
+        .is_none_or(|id| id.trim().is_empty())
+    {
+        return Err("本轮缺少 QQ 触发消息 ID".into());
+    }
+    match (
+        source.remote_contact_type.as_str(),
+        source.qq_board_id.as_deref(),
+    ) {
+        ("private" | "group", None) => Ok(()),
+        ("guild", Some(board))
+            if qq_query_id(board).is_ok() && qq_board_allowed(channel, contact, board) =>
+        {
+            Ok(())
+        }
+        _ => Err("本轮没有唯一且获准的 QQ 来源板块".into()),
+    }
 }
 
 fn resolve_remote_im_auto_send_source(
@@ -239,10 +289,49 @@ fn resolve_remote_im_auto_send_source(
     conversation_id: &str,
     is_remote_im_contact_conversation: bool,
 ) -> Result<Option<RemoteImActivationSource>, String> {
-    if is_remote_im_contact_conversation {
-        return remote_im_auto_send_source_for_contact_conversation(state, conversation_id);
+    if !is_remote_im_contact_conversation {
+        return Ok(None);
     }
-    Ok(None)
+    let Some(contact) = remote_im_contact_bound_to_conversation(state, conversation_id)? else {
+        return Ok(None);
+    };
+    if contact.platform != RemoteImPlatform::QqOfficial {
+        return Ok(Some(RemoteImActivationSource {
+            qq_board_id: None,
+            qq_message_id: None,
+            qq_conversation_id: None,
+            channel_id: contact.channel_id,
+            platform: contact.platform,
+            remote_contact_type: contact.remote_contact_type,
+            remote_contact_id: contact.remote_contact_id,
+            remote_contact_name: contact.remote_contact_name,
+        }));
+    }
+    let sources = get_conversation_remote_im_activation_sources(state, conversation_id)?;
+    if sources.is_empty() {
+        return Ok(None);
+    }
+    let config = state_read_config_cached(state)?;
+    let checked = (|| {
+        let source =
+            resolve_bound_remote_im_activation_source(&sources).ok_or("本轮 QQ 来源不唯一")?;
+        let channel =
+            remote_im_channel_by_id(&config, &contact.channel_id).ok_or("QQ 渠道已删除")?;
+        qq_check_remote_source(channel, &contact, conversation_id, &source)?;
+        Ok::<_, String>(source)
+    })();
+    // 失去外发权限不应打断本机对话。
+    match checked {
+        Ok(source) => Ok(Some(source)),
+        Err(reason) => {
+            remote_im_append_contact_log(
+                &contact,
+                "warn",
+                format!("[远程IM] 跳过自动回复：{reason}"),
+            );
+            Ok(None)
+        }
+    }
 }
 
 fn remote_im_contact_tool_history_events(
@@ -307,6 +396,18 @@ fn remote_im_outbound_speaker_agent_id(
         })
 }
 
+fn qq_reply_delivery(
+    contact: &RemoteImContact,
+    source: &RemoteImActivationSource,
+) -> Result<RemoteImContact, String> {
+    let mut delivery = contact.clone();
+    if contact.remote_contact_type == "guild" {
+        delivery.remote_contact_id = source.qq_board_id.clone().ok_or("本轮没有唯一来源板块")?;
+        delivery.remote_contact_type = "channel".into();
+    }
+    Ok(delivery)
+}
+
 async fn remote_im_auto_send_assistant_reply_to_source(
     state: &AppState,
     source: &RemoteImActivationSource,
@@ -339,10 +440,24 @@ async fn remote_im_auto_send_assistant_reply_to_source(
         &source.remote_contact_id,
     )?
     .ok_or_else(|| {
-        format!("未找到自动发送目标联系人：{}", remote_im_activation_source_log_label(source))
+        format!(
+            "未找到自动发送目标联系人：{}",
+            remote_im_activation_source_log_label(source)
+        )
     })?;
-    if !contact.allow_send {
-        return Err(format!("联系人“{}”未开启发送", remote_im_contact_log_label(&contact)));
+    let qq = source.platform == RemoteImPlatform::QqOfficial;
+    if qq {
+        qq_check_remote_source(
+            &channel,
+            &contact,
+            source.qq_conversation_id.as_deref().unwrap_or_default(),
+            source,
+        )?;
+    } else if !contact.allow_send {
+        return Err(format!(
+            "联系人“{}”未开启发送",
+            remote_im_contact_log_label(&contact)
+        ));
     }
     if remote_im_contact_is_muted(state, &contact.id)? {
         return Err(format!(
@@ -354,46 +469,35 @@ async fn remote_im_auto_send_assistant_reply_to_source(
     if outbound_text.is_empty() {
         return Ok(None);
     }
-    let is_group_contact = contact.remote_contact_type.trim().eq_ignore_ascii_case("group");
+    let is_group_contact = contact
+        .remote_contact_type
+        .trim()
+        .eq_ignore_ascii_case("group");
     if is_group_contact {
         // 外发即扣能量：不看发送结果，扣成负数也照扣，负数只影响下一轮非点名巡检。
         // 扣能失败也不阻止外发。
         if let Err(err) = remote_im_apply_group_reply_energy_cost(state, &contact, &outbound_text) {
-            runtime_log_warn(format!(
-                "[远程IM] 扣能失败，外发照常进行 错误={}",
-                err
-            ));
+            runtime_log_warn(format!("[远程IM] 扣能失败，外发照常进行 错误={}", err));
         }
     }
-    let original_segments = if let Some(message) = assistant_message {
-        resolve_text_and_meme_annotations_to_inline_segments(
-            state,
-            message_text,
-            message.meme_annotations.as_deref(),
-        )?
-    } else {
-        None
-    };
-    let persisted_segments = if outbound_text.trim() == message_text.trim() {
-        original_segments
-    } else {
-        original_segments.map(|segments| {
-            let mut rewritten = vec![PersistedInlineMessageSegment::Text {
-                text: outbound_text.clone(),
-            }];
-            rewritten.extend(
-                segments
-                    .into_iter()
-                    .filter(|segment| !matches!(segment, PersistedInlineMessageSegment::Text { .. })),
-            );
-            rewritten
+    // 频道回复直接构造纯文本，不读取表情库，也不把本机文件或图片转成媒体。
+    let content = if qq && contact.remote_contact_type == "guild" {
+        vec![serde_json::json!({"type": "text", "text": outbound_text})]
+    } else if let Some(segments) = assistant_message
+        .map(|message| {
+            resolve_text_and_meme_annotations_to_inline_segments(
+                state,
+                message_text,
+                message.meme_annotations.as_deref(),
+            )
         })
-    };
-    let speaker_agent_id =
-        remote_im_outbound_speaker_agent_id(state, &contact, assistant_message);
-    let content = if let Some(segments) = persisted_segments.as_ref() {
-        inline_segments_to_remote_im_content_items(segments).await?
+        .transpose()?
+        .flatten()
+    {
+        inline_segments_to_remote_im_content_items(&segments).await?
     } else {
+        let speaker_agent_id =
+            remote_im_outbound_speaker_agent_id(state, &contact, assistant_message);
         remote_im_build_text_content_items(
             state,
             speaker_agent_id.as_deref().unwrap_or(""),
@@ -401,13 +505,35 @@ async fn remote_im_auto_send_assistant_reply_to_source(
         )
         .await?
     };
-    let send_result = match remote_im_send_content_payload(
+    // 表情解析可能跨过设置变更。异步外发只复核最新范围，绝不改用下一轮的消息。
+    let (channel, contact) = if qq {
+        let state = state.clone();
+        let id = contact.id.clone();
+        // 重读联系人配置需要访问本地存储。
+        tokio::task::spawn_blocking(move || {
+            let config = state_read_config_cached(&state)?;
+            let current =
+                state_service_get_remote_im_contact(&state, &id)?.ok_or("QQ 联系人已删除")?;
+            let latest =
+                remote_im_channel_by_id(&config, &current.channel_id).ok_or("QQ 渠道已删除")?;
+            if latest.credentials != channel.credentials {
+                return Err("QQ 机器人配置已变更，未发送".to_string());
+            }
+            Ok((latest.clone(), current))
+        })
+        .await
+        .map_err(|e| e.to_string())??
+    } else {
+        (channel, contact)
+    };
+    let send_result = match remote_im_send_content_payload_for_source(
         state,
         &channel,
         &contact,
         content,
         false,
         "reply_async",
+        Some(source),
     )
     .await
     {
@@ -424,10 +550,7 @@ async fn remote_im_auto_send_assistant_reply_to_source(
     if is_group_contact {
         // 成功只记时间戳，供回复冷却使用；扣能量已经在外发前完成。
         if let Err(err) = remote_im_mark_group_reply_success(state, &contact) {
-            runtime_log_warn(format!(
-                "[远程IM] 成功时间戳落盘失败 错误={}",
-                err
-            ));
+            runtime_log_warn(format!("[远程IM] 成功时间戳落盘失败 错误={}", err));
         }
     }
     let tool_result = tool_value_readable_text(&send_result);

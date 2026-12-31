@@ -690,7 +690,7 @@ fn remote_im_resolve_contact_session_target_atomic(
         let runtime_snapshot = load_runtime_organization_snapshot(state)?;
         candidate.route_mode =
             remote_im_resolve_effective_route_mode(&runtime_snapshot.config, &candidate);
-        let agent_id = resolve_contact_agent_id(state, candidate.bound_agent_id.as_deref())?;
+        let agent_id = remote_im_resolve_bound_agent(state, &candidate)?;
         candidate.bound_agent_id = Some(agent_id.clone());
         let route_resolved = remote_im_contact_binding_snapshot(&candidate);
         let route_commit = (|| -> Result<Result<RemoteImContact, RemoteImContact>, String> {
@@ -771,6 +771,64 @@ fn remote_im_resolve_contact_session_target_atomic(
     ))
 }
 
+/// 频道同步专用：按 (channel.id, "guild", guild_id) 确保联系人存在并绑定独立会话。
+///
+/// 只建联系人与独立会话，不写任何消息、也不改 allow_send / allow_receive 等开关：
+/// 新建联系人沿用与入站建联系人一致的默认值（收发关闭、激活策略 never、last_message_at 为空）。
+/// 返回 `(contact_id, conversation_id, created)`，`created` 标明本次是否新建了联系人。
+pub(crate) fn remote_im_ensure_guild_contact_and_conversation(
+    state: &AppState,
+    channel: &RemoteImChannelConfig,
+    guild_id: &str,
+    guild_name: &str,
+) -> Result<(String, String, bool), String> {
+    let guild_id = guild_id.trim();
+    if guild_id.is_empty() {
+        return Err("频道 guild_id 为空".to_string());
+    }
+    let guild_name = guild_name.trim();
+    let _contact_guard = lock_contact_mutation()?;
+    let mut created = false;
+    let contact_id = match state_service_find_remote_im_contact_by_identity(
+        state,
+        &channel.id,
+        "guild",
+        guild_id,
+    )? {
+        Some(mut contact) => {
+            if !guild_name.is_empty() && contact.remote_contact_name != guild_name {
+                contact.remote_contact_name = guild_name.to_string();
+                state_service_upsert_remote_im_contact(state, &contact)?;
+            }
+            contact.id
+        }
+        None => {
+            created = true;
+            // 走 serde 默认值而不是手写几十个字段：与落盘旧联系人反序列化得到的默认值同源。
+            let contact: RemoteImContact = serde_json::from_value(serde_json::json!({
+                "id": Uuid::new_v4().to_string(),
+                "channelId": channel.id,
+                "platform": &channel.platform,
+                "remoteContactType": "guild",
+                "remoteContactId": guild_id,
+                "remoteContactName": guild_name,
+                "routeMode": "dedicated_contact_conversation",
+            }))
+            .map_err(|err| format!("构造频道联系人失败: {err}"))?;
+            state_service_upsert_remote_im_contact(state, &contact)?;
+            contact.id
+        }
+    };
+    let contact = state_service_get_remote_im_contact(state, &contact_id)?
+        .ok_or_else(|| format!("联系人不存在: {contact_id}"))?;
+    let (_, conversation_id, _) = remote_im_resolve_contact_session_target_atomic(
+        state,
+        &contact_id,
+        contact,
+    )?;
+    Ok((contact_id, conversation_id, created))
+}
+
 fn remote_im_resolve_contact_session_target_fail_soft(
     state: &AppState,
     input: &RemoteImEnqueueInput,
@@ -789,6 +847,10 @@ fn remote_im_resolve_contact_session_target_fail_soft(
         )),
     }
 
+    // QQ 必须先确认真实绑定，不能用输入中的会话或上次自动填入的人格降级。
+    if candidate.platform == RemoteImPlatform::QqOfficial {
+        return None;
+    }
     let mut fallback_contact = candidate;
     let agent_id = fallback_contact
         .bound_agent_id
@@ -947,12 +1009,26 @@ fn remote_im_get_default_group_response_guidance() -> String {
     default_remote_im_contact_response_guidance()
 }
 
+// QQ 的接管、授权和人格只由场景设置写入；工作区和备注仍走原命令。
+fn remote_im_mutate_legacy_settings<T>(
+    state: &AppState,
+    contact_id: &str,
+    mutate: impl FnOnce(&mut RemoteImContact) -> Result<T, String>,
+) -> Result<T, String> {
+    remote_im_mutate_contact(state, contact_id, |contact| {
+        if contact.platform == RemoteImPlatform::QqOfficial {
+            return Err("请在对应的 QQ 场景中修改接管设置".into());
+        }
+        mutate(contact)
+    })
+}
+
 fn remote_im_update_contact_allow_send_inner(
     state: &AppState,
     input: RemoteImContactAllowSendUpdateInput,
 ) -> Result<RemoteImContact, String> {
     let _contact_guard = lock_contact_mutation()?;
-    remote_im_mutate_contact(state, &input.contact_id, |contact| {
+    remote_im_mutate_legacy_settings(state, &input.contact_id, |contact| {
         contact.allow_send = input.allow_send;
         contact.allow_receive = input.allow_send;
         Ok(contact.clone())
@@ -976,7 +1052,7 @@ fn remote_im_update_contact_allow_send_files_inner(
     input: RemoteImContactAllowSendFilesUpdateInput,
 ) -> Result<RemoteImContact, String> {
     let _contact_guard = lock_contact_mutation()?;
-    remote_im_mutate_contact(state, &input.contact_id, |contact| {
+    remote_im_mutate_legacy_settings(state, &input.contact_id, |contact| {
         contact.allow_send_files = input.allow_send_files;
         Ok(contact.clone())
     })
@@ -1171,7 +1247,7 @@ fn remote_im_patch_contact_settings_inner(
     } else {
         None
     };
-    let output = remote_im_mutate_contact(state, &input.contact_id, |contact| {
+    let output = remote_im_mutate_legacy_settings(state, &input.contact_id, |contact| {
         let is_private = remote_im_contact_is_private(contact);
         contact.bound_agent_id = next_agent.clone();
         contact.route_mode = runtime_snapshot
@@ -1524,8 +1600,19 @@ fn remote_im_batch_patch_contact_settings_inner(
 
     let mut contacts = Vec::with_capacity(contact_ids.len());
     let mut updated_workspace_contact_count = 0usize;
-    for contact_id in &contact_ids {
-        let mut contact = remote_im_get_contact_by_id(state, contact_id)?;
+    let targets = contact_ids.iter().map(|id| remote_im_get_contact_by_id(state, id))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(qq) = targets.iter().find(|c| c.platform == RemoteImPlatform::QqOfficial) {
+        if targets.iter().any(|c| c.channel_id != qq.channel_id || c.platform != qq.platform
+            || c.remote_contact_type != qq.remote_contact_type) {
+            return Err("不能跨机器人或跨场景批量修改 QQ 设置".into());
+        }
+        if input.agent_id.is_some() || input.allow_communication.is_some() || input.allow_send_files.is_some()
+            || input.activation_mode.is_some() || input.activation_keywords.is_some() || input.response_strategy.is_some() {
+            return Err("请在对应的 QQ 场景中修改接管设置".into());
+        }
+    }
+    for mut contact in targets {
         let is_private = remote_im_contact_is_private(&contact);
         if input.agent_id.is_some() {
             contact.bound_agent_id = next_agent.clone();
@@ -1628,7 +1715,7 @@ fn remote_im_update_contact_allow_receive_inner(
     input: RemoteImContactAllowReceiveUpdateInput,
 ) -> Result<RemoteImContact, String> {
     let _contact_guard = lock_contact_mutation()?;
-    remote_im_mutate_contact(state, &input.contact_id, |contact| {
+    remote_im_mutate_legacy_settings(state, &input.contact_id, |contact| {
         contact.allow_receive = input.allow_receive;
         contact.allow_send = input.allow_receive;
         Ok(contact.clone())
@@ -1652,7 +1739,7 @@ fn remote_im_update_contact_activation_inner(
     input: RemoteImContactActivationUpdateInput,
 ) -> Result<RemoteImContact, String> {
     let _contact_guard = lock_contact_mutation()?;
-    remote_im_mutate_contact(state, &input.contact_id, |contact| {
+    remote_im_mutate_legacy_settings(state, &input.contact_id, |contact| {
         contact.activation_mode = normalize_contact_activation_mode(&input.activation_mode);
         contact.activation_keywords =
             normalize_contact_activation_keywords(&input.activation_keywords);
@@ -1708,7 +1795,7 @@ fn remote_im_update_contact_route_mode_inner(
     // 读配置要放在取锁之前：配置侧与联系人侧是两把锁，别在持联系人锁时去等配置。
     let config = state_read_config_cached(state)?;
     let _contact_guard = lock_contact_mutation()?;
-    remote_im_mutate_contact(state, &input.contact_id, |contact| {
+    remote_im_mutate_legacy_settings(state, &input.contact_id, |contact| {
         let requested_mode = normalize_contact_route_mode(&input.route_mode);
         let final_mode = remote_im_resolve_effective_route_mode(&config, contact);
         if requested_mode != final_mode {
@@ -1764,7 +1851,7 @@ fn remote_im_update_contact_agent_binding_inner(
     } else {
         None
     };
-    let output = remote_im_mutate_contact(state, &input.contact_id, |contact| {
+    let output = remote_im_mutate_legacy_settings(state, &input.contact_id, |contact| {
         contact.bound_agent_id = next_agent.clone();
         contact.route_mode = runtime_snapshot
             .as_ref()
@@ -2059,6 +2146,11 @@ async fn remote_im_enqueue_message(
     input: RemoteImEnqueueInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImEnqueueResult, String> {
+    let config = state_read_config_cached(state.inner())?;
+    let (_, channel) = resolve_channel_config(&input, &config)?;
+    if channel.platform == RemoteImPlatform::QqOfficial {
+        return Err("QQ 消息只能由已连接的官方机器人接收".into());
+    }
     remote_im_enqueue_message_internal(input, state.inner()).await
 }
 
@@ -2108,6 +2200,9 @@ fn remote_im_inbound_buffers(
 
 #[cfg(not(test))]
 fn remote_im_inbound_buffer_key(input: &RemoteImEnqueueInput) -> String {
+    if input.platform == RemoteImPlatform::QqOfficial && input.remote_contact_type == "guild" {
+        return format!("{}::guild::{}::{}", input.channel_id, input.remote_contact_id, qq_input_board(input).unwrap_or_default());
+    }
     format!(
         "{}::{}::{}",
         input.channel_id.trim(),
@@ -2140,6 +2235,12 @@ pub(crate) async fn remote_im_enqueue_message_internal(
 
     #[cfg(not(test))]
     {
+        if input.platform == RemoteImPlatform::QqOfficial && input.remote_contact_type == "private" {
+            let config = state_read_config_cached(state)?;
+            if remote_im_channel_by_id(&config, &input.channel_id).is_some_and(|c| !c.qq_scenes.private.merge_messages) {
+                return remote_im_enqueue_message_direct(input, state).await;
+            }
+        }
         let key = remote_im_inbound_buffer_key(&input);
         let platform_message_id = input
             .platform_message_id
@@ -2261,8 +2362,11 @@ async fn remote_im_enqueue_message_direct(
     let audios = validated.audios;
     let attachments = validated.attachments;
 
-    let channel_behavior = remote_im_channel_behavior_settings_from_channel(&channel);
-    let blocked_prefixes = channel_behavior.blocked_message_prefixes;
+    let blocked_prefixes = match (&channel.platform, input.remote_contact_type.as_str()) {
+        (RemoteImPlatform::QqOfficial, "group") => channel.qq_scenes.group.behavior.blocked_message_prefixes.clone(),
+        (RemoteImPlatform::QqOfficial, _) => Vec::new(),
+        _ => remote_im_channel_behavior_settings_from_channel(&channel).blocked_message_prefixes,
+    };
     if let Some(prefix) = remote_im_blocked_inbound_message_prefix(&text, &blocked_prefixes) {
         let contact_label = input
             .remote_contact_name
@@ -2373,6 +2477,11 @@ async fn remote_im_enqueue_message_direct(
             (contact_id, contact, allow_receive)
         }
     };
+    let allow_receive = if channel.platform == RemoteImPlatform::QqOfficial {
+        qq_accept_inbound(&channel, &detached_contact, &input)
+    } else {
+        allow_receive
+    };
     if !allow_receive {
         runtime_log_info(format!(
             "[远程IM] 入站消息忽略 渠道={} 联系人={} 原因=联系人未开启收信",
@@ -2398,7 +2507,7 @@ async fn remote_im_enqueue_message_direct(
             contact_id,
         });
     }
-    let Some((agent_id, conversation_id, contact_for_log)) =
+    let Some((agent_id, conversation_id, mut contact_for_log)) =
         remote_im_resolve_contact_session_target_fail_soft(
             state,
             &input,
@@ -2413,6 +2522,9 @@ async fn remote_im_enqueue_message_direct(
             contact_id,
         });
     };
+    if channel.platform == RemoteImPlatform::QqOfficial && contact_for_log.remote_contact_type == "group" {
+        qq_apply_group_rules(&channel, &mut contact_for_log, input.payload.provider_meta.as_ref());
+    }
     let sender_label = if input.sender_name.trim().is_empty() {
         "未知发送人".to_string()
     } else {
@@ -2459,10 +2571,9 @@ async fn remote_im_enqueue_message_direct(
             extras_text
         ),
     );
-    let group_inbound = input
-        .remote_contact_type
-        .trim()
-        .eq_ignore_ascii_case("group");
+    let group_inbound = input.remote_contact_type.trim().eq_ignore_ascii_case("group");
+    let guild_inbound = channel.platform == RemoteImPlatform::QqOfficial
+        && input.remote_contact_type == "guild";
     // 群聊全量流水落秘书子会话，专家会话只接收搬运来的片段；其他类型仍直接进绑定会话。
     let storage_conversation_id = if group_inbound {
         remote_im_resolve_or_create_secretary_conversation(
@@ -2593,7 +2704,8 @@ async fn remote_im_enqueue_message_direct(
         });
     }
     runtime_log_info(format!(
-        "[远程IM] 私聊入站交接 渠道={} 联系人={} 发送人={} 内容={} 处理=绑定会话引导",
+        "[远程IM] 完成 任务=入站交接 类型={} 渠道={} 联系人={} 发送人={} 内容={}",
+        if guild_inbound { "频道按板块排队" } else { "私聊直接投递" },
         channel_label,
         remote_im_contact_log_label(&contact_for_log),
         sender_label,

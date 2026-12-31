@@ -93,7 +93,7 @@ fn remote_im_group_reply_gate(
     contact: &RemoteImContact,
     skip_energy_and_cooldown: bool,
 ) -> Result<RemoteImGroupReplyGate, String> {
-    if !contact.allow_receive || !contact.allow_send {
+    if contact.platform != RemoteImPlatform::QqOfficial && (!contact.allow_receive || !contact.allow_send) {
         return Ok(RemoteImGroupReplyGate {
             allowed: false,
             energy: 0.0,
@@ -108,7 +108,7 @@ fn remote_im_group_reply_gate(
             reason: "联系人渠道不存在".to_string(),
         });
     };
-    if !channel.enabled {
+    if !channel.enabled || (channel.platform == RemoteImPlatform::QqOfficial && !qq_contact_enabled(channel, contact)) {
         return Ok(RemoteImGroupReplyGate {
             allowed: false,
             energy: 0.0,

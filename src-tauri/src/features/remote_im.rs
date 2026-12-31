@@ -634,6 +634,19 @@ fn remote_im_channel_behavior_settings_for_contact(
             .iter()
             .find(|channel| channel.id == contact.channel_id)
         {
+            Some(channel) if channel.platform == RemoteImPlatform::QqOfficial => {
+                let mut settings = match contact.remote_contact_type.as_str() {
+                    "group" => normalize_remote_im_channel_behavior_settings(&channel.qq_scenes.group.behavior),
+                    _ => RemoteImChannelBehaviorSettings::default(),
+                };
+                let guidance = qq_scene_guidance(channel, contact);
+                settings.response_guidance = if contact.remote_contact_type == "group" {
+                    normalize_remote_im_channel_response_guidance(guidance)
+                } else {
+                    guidance.to_owned()
+                };
+                settings
+            }
             Some(channel) => remote_im_channel_behavior_settings_from_channel(channel),
             None => {
                 runtime_log_warn(format!(
@@ -899,7 +912,10 @@ fn remote_im_prepare_enqueue_runtime_state(
         .get(&contact.id)
         .map(|runtime| runtime.presence_state == RemoteImPresenceState::Present)
         .unwrap_or(false);
-    let (activate_assistant, entry_reason) = if currently_present {
+    // QQ 的「仅被提及时回复」对每条原始事件生效；上次入场不能代替本次 @。
+    let require_event = contact.platform == RemoteImPlatform::QqOfficial
+        && contact.activation_mode == "never";
+    let (activate_assistant, entry_reason) = if currently_present && !require_event {
         (true, "已在场".to_string())
     } else {
         remote_im_should_enter_group_inspection(contact, message_text)

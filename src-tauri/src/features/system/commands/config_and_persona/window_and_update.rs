@@ -885,6 +885,7 @@ fn save_config_inner(
     set_record_hotkey_probe_background_wake_enabled(config.record_background_wake_enabled);
 
     let base_config = state_read_config_cached(&state)?;
+    let qq_scenes_changed = qq_validate_scene_changes(state, &base_config, &config)?;
     prepare_python_executor_on_save(&base_config, &mut config)?;
     // 前端带回的密钥是掩码：能对上旧值就沿用，绝不把掩码写进配置。
     merge_masked_search_engine_keys(&base_config, &mut config);
@@ -900,7 +901,10 @@ fn save_config_inner(
     }
     let main_config = config.clone();
     state_write_config_cached(&state, &main_config)?;
-    if shell_workspaces_changed {
+    if qq_scenes_changed {
+        qq_refresh_scene_bindings(state, &base_config, &main_config);
+    }
+    if shell_workspaces_changed || qq_scenes_changed {
         mark_prompt_cache_rebuild_for_all_system_environments(&state);
     }
     let assistant_workspace_label_synced = if shell_workspaces_changed {

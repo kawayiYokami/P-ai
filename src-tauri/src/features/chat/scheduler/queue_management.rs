@@ -535,6 +535,61 @@ pub(crate) fn clear_conversation_queue(
     Ok(removed_count)
 }
 
+fn qq_queue_sender(event: &ChatPendingEvent) -> Option<&RemoteImMessageSource> {
+    let sender = event.sender_info.as_ref()?;
+    (matches!(event.source, ChatEventSource::RemoteIm) && sender.platform == RemoteImPlatform::QqOfficial)
+        .then_some(sender)
+}
+
+fn qq_guild_event_board(event: &ChatPendingEvent) -> Option<&str> {
+    let sender = qq_queue_sender(event)?;
+    if sender.remote_contact_type.trim() != "guild" {
+        return None;
+    }
+    let mut board = None;
+    for message in &event.messages {
+        let meta = message.provider_meta.as_ref()?;
+        let id = qq_query_id(meta["channelId"].as_str()?.trim()).ok()?;
+        if meta["guildId"].as_str()? != sender.remote_contact_id.trim()
+            || board.is_some_and(|previous| previous != id)
+        {
+            return None;
+        }
+        board = Some(id);
+    }
+    board
+}
+
+// 只在同一机器人、同一联系人内合并私聊或同板块消息。其他来源沿用原有的引导规则。
+fn qq_guided_batch_compatible(
+    first: &ChatPendingEvent,
+    next: &ChatPendingEvent,
+    merge_private: Option<&RemoteImMessageSource>,
+) -> bool {
+    let partition = |event: &ChatPendingEvent| {
+        qq_queue_sender(event).is_some_and(|sender| {
+            matches!(sender.remote_contact_type.trim(), "guild" | "private")
+        })
+    };
+    if !partition(first) && !partition(next) {
+        return true;
+    }
+    let (Some(a), Some(b)) = (qq_queue_sender(first), qq_queue_sender(next)) else {
+        return false;
+    };
+    if a.channel_id != b.channel_id || a.remote_contact_id != b.remote_contact_id {
+        return false;
+    }
+    match (a.remote_contact_type.trim(), b.remote_contact_type.trim()) {
+        ("guild", "guild") => qq_guild_event_board(first)
+            .is_some_and(|board| qq_guild_event_board(next) == Some(board)),
+        ("private", "private") => merge_private.is_some_and(|sender| {
+            sender.channel_id == a.channel_id && sender.remote_contact_id == a.remote_contact_id
+        }),
+        _ => false,
+    }
+}
+
 fn claim_guided_queue_events_for_conversation(
     state: &AppState,
     conversation_id: &str,
@@ -545,6 +600,19 @@ fn claim_guided_queue_events_for_conversation(
     // 联调登记，不进队列锁的临界段，两把锁的持有时序不交叉。
     let external_executor =
         read_conversation_external_binding(state, trimmed_conversation_id).is_some();
+    // 在队列锁外读设置。重获锁时若队首已变，旧联系人设置不能授权新联系人合批。
+    let private_sender = {
+        let slots = lock_conversation_runtime_slots(state)?;
+        slots.get(trimmed_conversation_id).and_then(|slot| {
+            slot.pending_queue
+                .iter()
+                .find(|event| !event.held && event.queue_mode != ChatQueueMode::Normal)
+                .and_then(qq_queue_sender)
+                .filter(|sender| sender.remote_contact_type.trim() == "private")
+                .cloned()
+        })
+    };
+    let merge_private = private_sender.filter(|sender| qq_private_merge_enabled(state, sender));
     let _dequeue_guard = state
         .dequeue_lock
         .lock()
@@ -575,7 +643,7 @@ fn claim_guided_queue_events_for_conversation(
 
     let mut guided_events = Vec::<ChatPendingEvent>::new();
     let mut remaining_queue = std::collections::VecDeque::<ChatPendingEvent>::new();
-    // 内置：队列里的引导一次全取走（原行为不变）。
+    // 内置：仅同一可见范围的引导可合批。
     // 外部：只取队头那一条，剩下的引导按原顺序留在队列里——这一轮收尾后会由真实入口
     // （`process_guided_queue_after_round` 之后或空闲触发）再取一条，逐条往下走。
     // 提醒：随同一批引导一起取走（`activate_assistant` 保持 false，靠批次里是否有引导
@@ -586,6 +654,14 @@ fn claim_guided_queue_events_for_conversation(
     let mut consumed_guided = 0usize;
     let mut plan_barrier_hit = false;
     while let Some(mut event) = slot.pending_queue.pop_front() {
+        // A → B → A 时只领第一个 A；不能跳过板块、本机指令或提醒再捞后面的 A。
+        if guided_events.first().is_some_and(|first| {
+            !qq_guided_batch_compatible(first, &event, merge_private.as_ref())
+        }) {
+            remaining_queue.push_back(event);
+            remaining_queue.append(&mut slot.pending_queue);
+            break;
+        }
         let take_guided = !plan_barrier_hit
             && !event.held
             && event.queue_mode == ChatQueueMode::Guided
@@ -820,6 +896,12 @@ fn tool_loop_should_close_for_guided_queue(
     else {
         return false;
     };
+    // 频道远端轮只带本轮消息；被下一板块或本机指令截断后，旧问题不会由下一轮接着答。
+    if get_conversation_remote_im_activation_sources(state, conversation_id)
+        .is_ok_and(|sources| sources.iter().any(is_qq_guild_activation))
+    {
+        return false;
+    }
     conversation_has_guided_queue_events(state, conversation_id).unwrap_or(false)
 }
 
@@ -928,6 +1010,7 @@ pub(crate) fn ingress_chat_event(
     state: &AppState,
     event: ChatPendingEvent,
 ) -> Result<ChatEventIngress, String> {
+    qq_check_chat_ingress(state, &event)?;
     if !event_is_goal_continue(&event) {
         clear_goal_continue_suppression(
             state,

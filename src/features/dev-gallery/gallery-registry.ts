@@ -61,6 +61,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("settings-shell", "SettingsShell", "设置页头部", "config/components/SettingsShellGalleryDemo.vue", () =>
         import("../config/components/SettingsShellGalleryDemo.vue"),
       ),
+      entry("qq-scenes", "PaiQqScenes", "QQ 接管设置", "config/views/config-tabs/remote-im/PaiQqScenesDemo.vue", () =>
+        import("../config/views/config-tabs/remote-im/PaiQqScenesDemo.vue"),
+      ),
       entry("config-cards", "ConfigCards", "配置卡片", "config/components/ConfigCardsGalleryDemo.vue", () =>
         import("../config/components/ConfigCardsGalleryDemo.vue"),
       ),

@@ -746,43 +746,22 @@ fn normalize_mcp_servers(config: &mut AppConfig) {
 }
 
 fn normalize_remote_im_channels(config: &mut AppConfig) {
-    let mut out = Vec::<RemoteImChannelConfig>::new();
     let mut seen_ids = std::collections::HashSet::<String>::new();
-    for raw in &config.remote_im_channels {
-        let id = raw.id.trim().to_string();
-        if id.is_empty() {
-            continue;
+    // 只归一连接元数据，原样保留短编号、场景与对象授权，不重建整个渠道。
+    config.remote_im_channels.retain_mut(|channel| {
+        channel.id = channel.id.trim().to_string();
+        if channel.id.is_empty() || !seen_ids.insert(channel.id.to_ascii_lowercase()) {
+            return false;
         }
-        let key = id.to_ascii_lowercase();
-        if !seen_ids.insert(key) {
-            continue;
+        channel.name = channel.name.trim().to_string();
+        if channel.name.is_empty() {
+            channel.name.clone_from(&channel.id);
         }
-        let mut name = raw.name.trim().to_string();
-        if name.is_empty() {
-            name = id.clone();
+        if !channel.credentials.is_object() {
+            channel.credentials = serde_json::json!({});
         }
-        let mut credentials = raw.credentials.clone();
-        if !credentials.is_object() {
-            credentials = serde_json::json!({});
-        }
-        out.push(RemoteImChannelConfig {
-            // 已有编号必须原样带回去：`backfill_app_config_short_ids` 靠这里的 Some 值
-            // 把编号收进 `channel_used` 去重，归零会让每条渠道每次都进入待补号，变成全量重算。
-            short_id: raw.short_id,
-            id,
-            name,
-            platform: raw.platform.clone(),
-            enabled: raw.enabled,
-            credentials,
-            receive_files: raw.receive_files,
-            streaming_send: raw.streaming_send,
-            show_tool_calls: raw.show_tool_calls,
-            filter_markdown: raw.filter_markdown,
-            allow_send_files: raw.allow_send_files,
-            behavior_settings: raw.behavior_settings.clone(),
-        });
-    }
-    config.remote_im_channels = out;
+        true
+    });
 }
 
 fn normalize_provider_non_stream_base_urls(config: &mut AppConfig) {

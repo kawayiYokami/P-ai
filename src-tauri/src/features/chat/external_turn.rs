@@ -1470,6 +1470,10 @@ async fn run_external_turn(
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "外部执行需要 conversationId。".to_string())?
         .to_string();
+    // 外部执行器按整个会话续接 session，不能为频道远端轮隔离板块和本机管理记录。
+    if input.remote_im_activation_sources.iter().any(is_qq_guild_activation) {
+        return Err("外部智能体无法隔离 QQ 频道板块，请为频道选择内置模型。".to_string());
+    }
     let user_text = external_turn_user_text(input);
     // 附件只有 ACP 通道能当内容块发；其余通道一律落到正文路径行。
     let acp_channel = backend_uses_acp(binding.backend.trim(), binding.program.as_deref());

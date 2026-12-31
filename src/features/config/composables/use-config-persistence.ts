@@ -141,6 +141,8 @@ function mapRemoteImChannel(item: unknown): RemoteImChannelConfig {
     showToolCalls: !!(item as { showToolCalls?: unknown })?.showToolCalls,
     filterMarkdown: !!(item as { filterMarkdown?: unknown })?.filterMarkdown,
     allowSendFiles: !!(item as { allowSendFiles?: unknown })?.allowSendFiles,
+    qqScenes: platform === "qq_official" && (item as RemoteImChannelConfig)?.qqScenes
+      ? JSON.parse(JSON.stringify((item as RemoteImChannelConfig).qqScenes)) : undefined,
     behaviorSettings: (item as { behaviorSettings?: unknown })?.behaviorSettings
       && typeof (item as { behaviorSettings?: unknown }).behaviorSettings === "object"
       ? { ...((item as { behaviorSettings?: Record<string, unknown> }).behaviorSettings || {}) } as RemoteImChannelConfig["behaviorSettings"]

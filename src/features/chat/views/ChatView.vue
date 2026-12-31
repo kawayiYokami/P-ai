@@ -302,7 +302,7 @@
                           :active-conversation-id="activeConversationId" :block="item.block"
                           :selection-key="item.renderId" :selection-mode-enabled="messageSelectionModeEnabled"
                           :selected="selectedMessageRenderIdSet.has(item.renderId)"
-                          :chatting="chatting" :busy="conversationInteractionBusy" :frozen="frozen"
+                          :chatting="chatting" :busy="conversationInteractionBusy" :frozen="frozen || qqRemoteOnly"
                           :user-alias="userAlias" :user-avatar-url="userAvatarUrl"
                           :persona-name-map="personaNameMap" :persona-avatar-url-map="personaAvatarUrlMap"
                           :agent-name-map="agentNameMap"
@@ -310,11 +310,11 @@
                           :playing-audio-id="playingAudioId" :active-turn-user="false"
                           :mobile-view="mobileView"
                           :compact-with-previous="item.compactWithPrevious"
-                          :can-regenerate="showConversationActions && canRegenerateBlock(item.block, item.blockIndex)"
-                          :can-confirm-plan="canConfirmPlan(item.block)"
+                          :can-regenerate="!qqRemoteOnly && showConversationActions && canRegenerateBlock(item.block, item.blockIndex)"
+                          :can-confirm-plan="!qqRemoteOnly && canConfirmPlan(item.block)"
                           :current-workspace-root-path="currentWorkspaceRootPath"
                           :current-theme="currentTheme"
-                          :disable-recall-and-branch-actions="activeConversationIsSystemNotification"
+                          :disable-recall-and-branch-actions="activeConversationIsSystemNotification || qqRemoteOnly"
                           :conversation-todos="item.id === lastMessageRenderItemId ? normalizedConversationTodos : EMPTY_TODOS"
                           @create-conversation-branch-from-turn="$emit('createConversationBranchFromTurn', $event)"
                           @recall-turn="$emit('recallTurn', $event)" @regenerate-turn="$emit('regenerateTurn', $event)"
@@ -785,6 +785,9 @@
               </div>
             </div>
           </div>
+          <p v-else-if="qqRemoteOnly" role="status" class="px-4 py-3 text-center text-sm text-base-content/65">
+            {{ t("chat.qqRemoteOnly") }}
+          </p>
           <ChatComposerPanel
             v-else-if="!props.readOnly" ref="composerPanelRef" :selection-mode-enabled="messageSelectionModeEnabled"
             :composer-scope="composerScope"
@@ -817,10 +820,10 @@
             :goal-objective="activeGoalTask?.goal || ''"
             :goal-disabled="activeConversationSummary?.kind === 'remote_im_contact'"
             :system-notification-mode="activeConversationIsSystemNotification"
-            :remote-contact-mode="activeConversationIsRemoteContact"
+            :remote-contact-mode="activeConversationIsRemoteContact && !qqLocalGuild"
             :show-side-conversation-list="showSideConversationList"
             :active-conversation-id="activeConversationId" :unarchived-conversation-items="unarchivedConversationItems"
-            :remote-im-contact-conversations="remoteImContactConversations"
+            :remote-im-contact-conversations="proactiveContactOptions"
             :user-alias="userAlias" :user-avatar-url="userAvatarUrl"
             :persona-name="personaName" :persona-name-map="personaNameMap"
             :default-create-conversation-agent-id="defaultCreateConversationAgentId"
@@ -1712,8 +1715,13 @@ const autoPushCardOpen = ref(false);
 const autoPushSaving = ref(false);
 const autoPushEnabled = ref(false);
 const autoPushSelectedContactId = ref("");
+const proactiveContactOptions = computed(() => {
+  const qqIds = new Set(props.conversationItems?.filter((item) => item.remotePlatform === "qq_official")
+    .map((item) => item.conversationId));
+  return props.remoteImContactConversations.filter((item) => !qqIds.has(item.conversationId));
+});
 const autoPushContactOptions = computed(() =>
-  props.remoteImContactConversations.filter((item) => item.channelEnabled !== false),
+  proactiveContactOptions.value.filter((item) => item.channelEnabled !== false),
 );
 
 type WebAccessInfo = {
@@ -2260,6 +2268,12 @@ const activeConversationIsSystemNotification = computed(() =>
 const activeConversationIsRemoteContact = computed(() =>
   activeConversationSummary.value?.kind === 'remote_im_contact',
 );
+const activeQqContact = computed(() => {
+  const item = activeConversationSummary.value;
+  return item?.kind === "remote_im_contact" && item.remotePlatform === "qq_official" ? item : null;
+});
+const qqLocalGuild = computed(() => activeQqContact.value?.remoteContactType === "guild");
+const qqRemoteOnly = computed(() => !!activeQqContact.value && !qqLocalGuild.value);
 
 // ==================== 会话草稿：历史区人格选择卡 ====================
 
@@ -2569,6 +2583,7 @@ function openConversationSummary(block: ChatMessageBlock, event?: MouseEvent) {
 function openCompactionSummaryContextMenu(block: ChatMessageBlock, event: MouseEvent) {
   event.preventDefault();
   event.stopPropagation();
+  if (qqRemoteOnly.value) return;
   const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 184));
   const y = Math.max(8, Math.min(event.clientY, window.innerHeight - 48));
   compactionSummaryContextMenu.value = { x, y, block };

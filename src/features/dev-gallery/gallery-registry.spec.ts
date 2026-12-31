@@ -16,6 +16,7 @@ const BASELINE_KEYS = [
   "settings-shell",
   "panel-tabs",
   "config-cards",
+  "qq-scenes",
   "env-notice-bar",
   "quick-model-card",
   "templates",

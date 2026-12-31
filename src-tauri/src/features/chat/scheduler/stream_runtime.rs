@@ -1056,15 +1056,31 @@ fn clear_conversation_stream_runtime_cache(
 // 令牌只为区分「这一轮是不是被别人接手了」而存在：用户停完立刻发的新消息会开新一轮、
 // 换掉令牌，旧协程退出去时认不上号，就不会把新一轮当成自己的收尾对象。
 
-/// 开启一轮：把会话槽的所有权换成新令牌，返回给收尾环节认领。
+/// 只认本轮建槽时确认的本机频道输入。空闲、未知来源、压根没建轮次都不是本机授权。
+pub(crate) fn qq_is_local_guild_turn(state: &AppState, conversation_id: &str) -> bool {
+    lock_conversation_runtime_slots(state).is_ok_and(|slots| {
+        slots.get(conversation_id.trim()).is_some_and(|slot| {
+            slot.local_qq_guild_turn
+                && !slot.round_owner.is_empty()
+                && slot.state == MainSessionState::AssistantStreaming
+                && slot.active_remote_im_activation_sources.is_empty()
+        })
+    })
+}
+
+/// 开启一轮：来源与令牌一起换，避免新轮次一度看到上一轮的权限。
 fn begin_conversation_round_owner(
     state: &AppState,
     conversation_id: &str,
+    local_qq_guild_turn: bool,
+    sources: &[RemoteImActivationSource],
 ) -> Result<String, String> {
     let owner = Uuid::new_v4().to_string();
     let mut slots = lock_conversation_runtime_slots(state)?;
     let slot = conversation_slot_mut(&mut slots, conversation_id);
     slot.round_owner = owner.clone();
+    slot.local_qq_guild_turn = local_qq_guild_turn;
+    slot.active_remote_im_activation_sources = sources.to_vec();
     Ok(owner)
 }
 
@@ -1091,6 +1107,8 @@ fn finish_conversation_round(
             return Ok(false);
         }
         slot.round_owner.clear();
+        slot.local_qq_guild_turn = false;
+        slot.active_remote_im_activation_sources.clear();
         slot.last_activity_at = now_iso();
         let mut cleared = ConversationStreamRuntimeCache::default();
         cleared.scheduling_state = "idle".to_string();

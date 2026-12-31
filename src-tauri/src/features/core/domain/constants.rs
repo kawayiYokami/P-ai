@@ -42,7 +42,9 @@ const DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS: u32 = 11;
 /// V12：远程联系人工作区唯一化。`Contact.shell_workspaces` 只在本步被读一次，
 /// 迁到其绑定会话的 `Conversation.shell_workspaces` 后清空，业务侧不再读写联系人字段。
 const DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES: u32 = 12;
-const DATA_MIGRATION_CURRENT_VERSION: u32 = DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES;
+/// V13：仅 QQ 官方机器人拆分私聊、群聊、频道的接管设置和对象覆盖。
+const DATA_MIGRATION_VERSION_V13_QQ_SCENES: u32 = 13;
+const DATA_MIGRATION_CURRENT_VERSION: u32 = DATA_MIGRATION_VERSION_V13_QQ_SCENES;
 const MAX_MULTIMODAL_BYTES: usize = 10 * 1024 * 1024;
 const DEFAULT_AGENT_ID: &str = "default-agent";
 const DEPUTY_AGENT_ID: &str = "deputy-agent";

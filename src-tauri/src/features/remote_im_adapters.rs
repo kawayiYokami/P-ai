@@ -1753,12 +1753,7 @@ mod remote_im_adapter_tests {
             platform,
             enabled: true,
             credentials,
-            receive_files: true,
-            streaming_send: false,
-            show_tool_calls: false,
-            filter_markdown: false,
-            allow_send_files: false,
-            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+            ..Default::default()
         }
     }
 

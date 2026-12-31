@@ -8,31 +8,21 @@ const QQ_OFFICIAL_UPLOAD_TYPE_FILE: i64 = 4;
 /// `md5_10m` 取样长度（官方约定：文件前 10002432 字节）。
 const QQ_OFFICIAL_MD5_10M_BYTES: usize = 10_002_432;
 
-/// 发送失败的分类：仅客户端错误（4xx）可安全降级为主动消息重试，传输层错误可能是「已送达但响应失败」，重复发送会变成重复投递。
-#[derive(Debug, Clone)]
-struct QqOfficialPostError {
-    message: String,
-    client_error: bool,
-}
-
-/// 单条消息的发送结果：`passive_used` 标明本次是否真正走了被动回复。
-#[derive(Debug, Clone)]
-struct QqOfficialSendOutcome {
-    message_id: String,
-    passive_used: bool,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum QqOfficialSendScope {
     C2c,
     Group,
+    Channel,
 }
 
 impl QqOfficialSendScope {
-    fn path_segment(&self) -> &'static str {
+    /// 消息接口路径：单聊/群聊走 `/v2/{users|groups}/{openid}/{suffix}`，
+    /// 频道子频道走 `/channels/{channel_id}/{suffix}`。
+    fn api_path(&self, target_id: &str, suffix: &str) -> String {
         match self {
-            QqOfficialSendScope::C2c => "users",
-            QqOfficialSendScope::Group => "groups",
+            QqOfficialSendScope::C2c => format!("/v2/users/{target_id}/{suffix}"),
+            QqOfficialSendScope::Group => format!("/v2/groups/{target_id}/{suffix}"),
+            QqOfficialSendScope::Channel => format!("/channels/{target_id}/{suffix}"),
         }
     }
 
@@ -40,6 +30,7 @@ impl QqOfficialSendScope {
         match self {
             QqOfficialSendScope::C2c => QQ_OFFICIAL_C2C_PASSIVE_WINDOW_SECS,
             QqOfficialSendScope::Group => QQ_OFFICIAL_GROUP_PASSIVE_WINDOW_SECS,
+            QqOfficialSendScope::Channel => QQ_OFFICIAL_CHANNEL_PASSIVE_WINDOW_SECS,
         }
     }
 
@@ -47,6 +38,7 @@ impl QqOfficialSendScope {
         match self {
             QqOfficialSendScope::C2c => QQ_OFFICIAL_C2C_PASSIVE_MAX_REPLIES,
             QqOfficialSendScope::Group => QQ_OFFICIAL_GROUP_PASSIVE_MAX_REPLIES,
+            QqOfficialSendScope::Channel => QQ_OFFICIAL_CHANNEL_PASSIVE_MAX_REPLIES,
         }
     }
 }
@@ -55,20 +47,13 @@ fn qq_official_scope_for_contact_type(contact_type: &str) -> Option<QqOfficialSe
     match contact_type.trim().to_ascii_lowercase().as_str() {
         "group" => Some(QqOfficialSendScope::Group),
         "private" => Some(QqOfficialSendScope::C2c),
+        "channel" => Some(QqOfficialSendScope::Channel),
         _ => None,
     }
 }
 
 fn qq_official_contact_scope(contact: &RemoteImContact) -> Option<QqOfficialSendScope> {
     qq_official_scope_for_contact_type(&contact.remote_contact_type)
-}
-
-fn qq_official_openid_path(
-    scope: QqOfficialSendScope,
-    openid: &str,
-    suffix: &str,
-) -> String {
-    format!("/v2/{}/{}/{}", scope.path_segment(), openid, suffix)
 }
 
 fn qq_official_sha1_hex(bytes: &[u8]) -> String {
@@ -116,6 +101,7 @@ fn qq_official_upload_type_for_item(name: &str, mime: &str) -> i64 {
 struct QqOfficialPassiveSlot {
     msg_id: String,
     next_seq: i64,
+    #[cfg(test)]
     remaining: u32,
 }
 
@@ -137,62 +123,71 @@ fn qq_official_passive_slot(
     Some(QqOfficialPassiveSlot {
         msg_id: context.msg_id.clone(),
         next_seq: i64::from(context.reply_count) + 1,
+        #[cfg(test)]
         remaining,
     })
 }
 
-/// 发送一条消息体；被动回复失败时（窗口超时 / 次数超限 / 越权）自动降级为主动消息重试。
+/// 文本消息请求体：频道接口没有 `msg_type` 字段，单聊/群聊仍带 `msg_type=0`。
+fn qq_official_build_text_body(scope: QqOfficialSendScope, text: &str) -> Value {
+    match scope {
+        QqOfficialSendScope::Channel => serde_json::json!({ "content": text }),
+        _ => serde_json::json!({
+            "msg_type": QQ_OFFICIAL_MSG_TYPE_TEXT,
+            "content": text,
+        }),
+    }
+}
+
+/// 写入被动回复字段：单聊/群聊带 `msg_id` + `msg_seq`，频道只带 `msg_id`（频道场景不使用 msg_seq）。
+fn qq_official_apply_passive(
+    body: &mut Value,
+    scope: QqOfficialSendScope,
+    passive: Option<(&str, i64)>,
+) {
+    let Some((msg_id, msg_seq)) = passive else {
+        return;
+    };
+    let Some(object) = body.as_object_mut() else {
+        return;
+    };
+    object.insert("msg_id".to_string(), Value::String(msg_id.to_string()));
+    if scope != QqOfficialSendScope::Channel {
+        object.insert("msg_seq".to_string(), Value::Number(msg_seq.into()));
+    }
+}
+
+/// 只发送一次；被动回复即使收到 4xx 也不能去掉 msg_id 改发主动消息。
 async fn qq_official_post_message_body(
     credentials: &QqOfficialCredentials,
     access_token: &str,
     scope: QqOfficialSendScope,
     openid: &str,
     body: &Value,
-    passive: Option<(&str, i64)>,
-) -> Result<String, QqOfficialPostError> {
-    let client = qq_official_build_http_client(credentials).map_err(|err| QqOfficialPostError {
-        message: err,
-        client_error: false,
-    })?;
+) -> Result<String, String> {
+    let client = qq_official_build_http_client(credentials)?;
     let url = format!(
         "{}{}",
         credentials.api_base_url(),
-        qq_official_openid_path(scope, openid, "messages")
+        scope.api_path(openid, "messages")
     );
-    let mut request_body = body.clone();
-    if let Some((msg_id, msg_seq)) = passive {
-        if let Some(object) = request_body.as_object_mut() {
-            object.insert("msg_id".to_string(), Value::String(msg_id.to_string()));
-            object.insert("msg_seq".to_string(), Value::Number(msg_seq.into()));
-        }
-    }
     let response = client
         .post(url)
         .header(
             reqwest::header::AUTHORIZATION,
             format!("QQBot {access_token}"),
         )
-        .header(
-            reqwest::header::CONTENT_TYPE,
-            "application/json; charset=utf-8",
-        )
-        .json(&request_body)
+        .json(body)
         .send()
         .await
-        .map_err(|err| QqOfficialPostError {
-            message: format!("发送消息请求失败: {err}"),
-            client_error: false,
-        })?;
+        .map_err(|err| format!("发送消息请求失败: {err}"))?;
     let status = response.status();
-    let response_body = response.json::<Value>().await.map_err(|err| QqOfficialPostError {
-        message: format!("解析发送响应失败: {err}"),
-        client_error: false,
-    })?;
+    let response_body = response
+        .json::<Value>()
+        .await
+        .map_err(|err| format!("解析发送响应失败: {err}"))?;
     if !status.is_success() {
-        return Err(QqOfficialPostError {
-            message: format!("发送消息失败: HTTP {status}, body={response_body}"),
-            client_error: status.is_client_error(),
-        });
+        return Err(format!("发送消息失败: HTTP {status}, body={response_body}"));
     }
     Ok(response_body
         .get("id")
@@ -201,39 +196,43 @@ async fn qq_official_post_message_body(
         .to_string())
 }
 
-async fn qq_official_send_text(
-    credentials: &QqOfficialCredentials,
-    access_token: &str,
+struct QqOfficialReply<'a> {
+    channel_id: &'a str,
+    openid: &'a str,
     scope: QqOfficialSendScope,
-    openid: &str,
-    text: &str,
-    passive: Option<(&str, i64)>,
-) -> Result<QqOfficialSendOutcome, String> {
-    let body = serde_json::json!({
-        "msg_type": QQ_OFFICIAL_MSG_TYPE_TEXT,
-        "content": text,
-    });
-    match qq_official_post_message_body(credentials, access_token, scope, openid, &body, passive)
-        .await
-    {
-        Ok(message_id) => Ok(QqOfficialSendOutcome {
-            message_id,
-            passive_used: passive.is_some(),
-        }),
-        Err(err) if passive.is_some() && err.client_error => {
-            runtime_log_warn(format!(
-                "[远程IM] 被动回复被拒绝，降级为主动消息重试 原因={}",
-                err.message
-            ));
-            qq_official_post_message_body(credentials, access_token, scope, openid, &body, None)
-                .await
-                .map(|message_id| QqOfficialSendOutcome {
-                    message_id,
-                    passive_used: false,
-                })
-                .map_err(|fallback| format!("{}; 降级主动消息失败: {}", err.message, fallback.message))
+    message_id: &'a str,
+}
+
+impl QqOfficialReply<'_> {
+    fn slot(
+        &self,
+        context: Option<&QqOfficialPassiveContext>,
+    ) -> Result<QqOfficialPassiveSlot, String> {
+        let slot = qq_official_passive_slot(self.scope, context)
+            .ok_or("QQ 被动回复窗口已失效或次数已用尽")?;
+        if self.message_id.is_empty() || self.message_id != slot.msg_id {
+            return Err("QQ 当前回复窗口与本轮触发消息不匹配".into());
         }
-        Err(err) => Err(err.message),
+        Ok(slot)
+    }
+
+    async fn check_window(&self) -> Result<(), String> {
+        let context = qq_official_manager()
+            .passive_context(self.channel_id, self.openid, self.message_id)
+            .await;
+        self.slot(context.as_ref()).map(|_| ())
+    }
+
+    async fn send(
+        &self,
+        credentials: &QqOfficialCredentials,
+        token: &str,
+        mut body: Value,
+    ) -> Result<String, String> {
+        // 多段消息、媒体上传和并发工具都可能跨过窗口；每次 POST 前单独认领序号。
+        let slot = qq_official_manager().claim_passive_reply(self).await?;
+        qq_official_apply_passive(&mut body, self.scope, Some((&slot.msg_id, slot.next_seq)));
+        qq_official_post_message_body(credentials, token, self.scope, self.openid, &body).await
     }
 }
 
@@ -250,6 +249,9 @@ async fn qq_official_upload_media(
     if bytes.is_empty() {
         return Err("上传内容为空".to_string());
     }
+    if scope == QqOfficialSendScope::Channel {
+        return Err("QQ 官方频道机器人不支持富媒体上传".to_string());
+    }
     let client = qq_official_build_http_client(credentials)?;
     let authorization = format!("QQBot {access_token}");
     let md5_10m_len = bytes.len().min(QQ_OFFICIAL_MD5_10M_BYTES);
@@ -264,7 +266,7 @@ async fn qq_official_upload_media(
     let prepare_url = format!(
         "{}{}",
         credentials.api_base_url(),
-        qq_official_openid_path(scope, openid, "upload_prepare")
+        scope.api_path(openid, "upload_prepare")
     );
     let prepared = client
         .post(prepare_url)
@@ -340,7 +342,7 @@ async fn qq_official_upload_media(
         let finish_url = format!(
             "{}{}",
             credentials.api_base_url(),
-            qq_official_openid_path(scope, openid, "upload_part_finish")
+            scope.api_path(openid, "upload_part_finish")
         );
         let finish = client
             .post(finish_url)
@@ -366,7 +368,7 @@ async fn qq_official_upload_media(
     let merge_url = format!(
         "{}{}",
         credentials.api_base_url(),
-        qq_official_openid_path(scope, openid, "files")
+        scope.api_path(openid, "files")
     );
     let merged = client
         .post(merge_url)
@@ -392,55 +394,7 @@ async fn qq_official_upload_media(
         .ok_or_else(|| format!("富媒体上传响应缺少 file_info: {merged}"))
 }
 
-async fn qq_official_send_media(
-    credentials: &QqOfficialCredentials,
-    access_token: &str,
-    scope: QqOfficialSendScope,
-    openid: &str,
-    file_type: i64,
-    file_name: &str,
-    bytes: &[u8],
-    passive: Option<(&str, i64)>,
-) -> Result<QqOfficialSendOutcome, String> {
-    let file_info = qq_official_upload_media(
-        credentials,
-        access_token,
-        scope,
-        openid,
-        file_type,
-        file_name,
-        bytes,
-    )
-    .await?;
-    let body = serde_json::json!({
-        "msg_type": QQ_OFFICIAL_MSG_TYPE_MEDIA,
-        "media": { "file_info": file_info },
-    });
-    match qq_official_post_message_body(credentials, access_token, scope, openid, &body, passive)
-        .await
-    {
-        Ok(message_id) => Ok(QqOfficialSendOutcome {
-            message_id,
-            passive_used: passive.is_some(),
-        }),
-        Err(err) if passive.is_some() && err.client_error => {
-            runtime_log_warn(format!(
-                "[远程IM] 富媒体被动回复被拒绝，降级为主动消息重试 原因={}",
-                err.message
-            ));
-            qq_official_post_message_body(credentials, access_token, scope, openid, &body, None)
-                .await
-                .map(|message_id| QqOfficialSendOutcome {
-                    message_id,
-                    passive_used: false,
-                })
-                .map_err(|fallback| format!("{}; 降级主动消息失败: {}", err.message, fallback.message))
-        }
-        Err(err) => Err(err.message),
-    }
-}
-
-/// 渠道出站入口：文本与富媒体分段发送，每条消息尽量使用被动回复配额。
+/// 渠道出站入口：按本轮消息 ID 被动回复，禁止主动发送。
 async fn qq_official_send_outbound(
     channel: &RemoteImChannelConfig,
     contact: &RemoteImContact,
@@ -500,8 +454,9 @@ async fn qq_official_send_outbound_inner(
     payload: &Value,
 ) -> Result<String, RemoteImSdkSendError> {
     let credentials = QqOfficialCredentials::from_value(&channel.credentials);
-    let scope = qq_official_contact_scope(contact)
-        .ok_or_else(|| RemoteImSdkSendError::definitely_not_sent("QQ 官方机器人渠道不支持的联系人类型"))?;
+    let scope = qq_official_contact_scope(contact).ok_or_else(|| {
+        RemoteImSdkSendError::definitely_not_sent("QQ 官方机器人渠道不支持的联系人类型")
+    })?;
     let openid = contact.remote_contact_id.trim().to_string();
     if openid.is_empty() {
         return Err(RemoteImSdkSendError::definitely_not_sent(
@@ -515,15 +470,38 @@ async fn qq_official_send_outbound_inner(
         ));
     }
 
-    let manager = qq_official_manager();
-    let access_token = manager
+    let message_id = payload
+        .get("reply_target_platform_message_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| RemoteImSdkSendError::definitely_not_sent("QQ 缺少本轮被动回复消息 ID"))?;
+    let reply = QqOfficialReply {
+        channel_id: &channel.id,
+        openid: &openid,
+        scope,
+        message_id,
+    };
+    reply
+        .check_window()
+        .await
+        .map_err(RemoteImSdkSendError::definitely_not_sent)?;
+    let access_token = qq_official_manager()
         .access_token(channel)
         .await
         .map_err(RemoteImSdkSendError::definitely_not_sent)?;
-    let passive_context = manager
-        .passive_context(&channel.id, &contact.remote_contact_id)
-        .await;
-    let mut passive_slot = qq_official_passive_slot(scope, passive_context.as_ref());
+    if scope == QqOfficialSendScope::Channel {
+        let text = qq_official_channel_text_from_items(&items)
+            .map_err(RemoteImSdkSendError::definitely_not_sent)?;
+        return reply
+            .send(
+                &credentials,
+                &access_token,
+                qq_official_build_text_body(scope, &text),
+            )
+            .await
+            .map_err(RemoteImSdkSendError::definitely_not_sent);
+    }
 
     let mut last_message_id = String::new();
     let mut delivered_any = false;
@@ -543,37 +521,40 @@ async fn qq_official_send_outbound_inner(
             "image" | "file" => {
                 if !pending_text.trim().is_empty() {
                     let text = std::mem::take(&mut pending_text);
-                    qq_official_flush_text(
-                        &credentials,
-                        &access_token,
-                        scope,
-                        &openid,
-                        &text,
-                        &mut passive_slot,
-                        &manager,
-                        &channel.id,
-                        &contact.remote_contact_id,
-                        delivered_any,
-                    )
-                    .await?;
+                    reply
+                        .send(
+                            &credentials,
+                            &access_token,
+                            qq_official_build_text_body(scope, &text),
+                        )
+                        .await
+                        .map_err(RemoteImSdkSendError::definitely_not_sent)
+                        .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
                     delivered_any = true;
                 }
                 let is_image = item.get("type").and_then(Value::as_str).unwrap_or("") == "image";
-                let name = remote_im_content_item_name(
-                    item,
-                    if is_image { "image.png" } else { "file" },
-                );
+                let name =
+                    remote_im_content_item_name(item, if is_image { "image.png" } else { "file" });
                 let mime = remote_im_content_item_mime(
                     item,
-                    if is_image { "image/png" } else { "application/octet-stream" },
+                    if is_image {
+                        "image/png"
+                    } else {
+                        "application/octet-stream"
+                    },
                 );
                 let bytes = remote_im_content_item_bytes(item)
                     .await
                     .map_err(RemoteImSdkSendError::definitely_not_sent)
                     .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
                 let file_type = qq_official_upload_type_for_item(&name, &mime);
-                let passive = qq_official_peek_passive(&passive_slot);
-                let outcome = qq_official_send_media(
+                // 先查窗口再上传文件，上传完还要按同一消息 ID 核对。
+                reply
+                    .check_window()
+                    .await
+                    .map_err(RemoteImSdkSendError::definitely_not_sent)
+                    .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
+                let file_info = qq_official_upload_media(
                     &credentials,
                     &access_token,
                     scope,
@@ -581,18 +562,19 @@ async fn qq_official_send_outbound_inner(
                     file_type,
                     &name,
                     &bytes,
-                    passive.as_ref().map(|(msg_id, seq)| (msg_id.as_str(), *seq)),
                 )
                 .await
                 .map_err(RemoteImSdkSendError::definitely_not_sent)
                 .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
-                if outcome.passive_used {
-                    qq_official_commit_passive(&mut passive_slot);
-                    manager
-                        .mark_passive_reply_sent(&channel.id, &contact.remote_contact_id)
-                        .await;
-                }
-                last_message_id = outcome.message_id;
+                let body = serde_json::json!({
+                    "msg_type": QQ_OFFICIAL_MSG_TYPE_MEDIA,
+                    "media": { "file_info": file_info },
+                });
+                last_message_id = reply
+                    .send(&credentials, &access_token, body)
+                    .await
+                    .map_err(RemoteImSdkSendError::definitely_not_sent)
+                    .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
                 delivered_any = true;
             }
             _ => {}
@@ -601,19 +583,15 @@ async fn qq_official_send_outbound_inner(
 
     if !pending_text.trim().is_empty() {
         let text = std::mem::take(&mut pending_text);
-        last_message_id = qq_official_flush_text(
-            &credentials,
-            &access_token,
-            scope,
-            &openid,
-            &text,
-            &mut passive_slot,
-            &manager,
-            &channel.id,
-            &contact.remote_contact_id,
-            delivered_any,
-        )
-        .await?;
+        last_message_id = reply
+            .send(
+                &credentials,
+                &access_token,
+                qq_official_build_text_body(scope, &text),
+            )
+            .await
+            .map_err(RemoteImSdkSendError::definitely_not_sent)
+            .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
         delivered_any = true;
     }
 
@@ -625,57 +603,22 @@ async fn qq_official_send_outbound_inner(
     Ok(last_message_id)
 }
 
-/// 预览一次可用的被动回复配额（不消耗，发送成功后再提交）。
-fn qq_official_peek_passive(slot: &Option<QqOfficialPassiveSlot>) -> Option<(String, i64)> {
-    let slot = slot.as_ref()?;
-    if slot.remaining == 0 {
-        return None;
+/// 把频道出站内容项收成一段文本；频道只支持文本，出现媒体项时直接拒绝整条发送。
+fn qq_official_channel_text_from_items(items: &[Value]) -> Result<String, String> {
+    if items
+        .iter()
+        .any(|item| item.get("type").and_then(Value::as_str).unwrap_or("") != "text")
+    {
+        return Err("QQ 官方频道机器人暂不支持发送图片或文件".to_string());
     }
-    Some((slot.msg_id.clone(), slot.next_seq))
-}
-
-/// 被动回复确实发送成功后消耗一次配额。
-fn qq_official_commit_passive(slot: &mut Option<QqOfficialPassiveSlot>) {
-    if let Some(slot) = slot.as_mut() {
-        if slot.remaining > 0 {
-            slot.next_seq += 1;
-            slot.remaining -= 1;
-        }
+    let text = items
+        .iter()
+        .filter_map(|item| item.get("text").and_then(Value::as_str))
+        .collect::<String>();
+    if text.trim().is_empty() {
+        return Err("QQ 官方机器人渠道发送内容为空".to_string());
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn qq_official_flush_text(
-    credentials: &QqOfficialCredentials,
-    access_token: &str,
-    scope: QqOfficialSendScope,
-    openid: &str,
-    text: &str,
-    passive_slot: &mut Option<QqOfficialPassiveSlot>,
-    manager: &std::sync::Arc<QqOfficialManager>,
-    channel_id: &str,
-    contact_id: &str,
-    delivered_any: bool,
-) -> Result<String, RemoteImSdkSendError> {
-    let passive = qq_official_peek_passive(passive_slot);
-    let outcome = qq_official_send_text(
-        credentials,
-        access_token,
-        scope,
-        openid,
-        text,
-        passive.as_ref().map(|(msg_id, seq)| (msg_id.as_str(), *seq)),
-    )
-    .await
-    .map_err(RemoteImSdkSendError::definitely_not_sent)
-    .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
-    if outcome.passive_used {
-        qq_official_commit_passive(passive_slot);
-        manager
-            .mark_passive_reply_sent(channel_id, contact_id)
-            .await;
-    }
-    Ok(outcome.message_id)
+    Ok(text)
 }
 
 /// 发送「输入中」状态；走主动消息路径，避免占用被动回复配额。
@@ -687,6 +630,10 @@ async fn qq_official_send_input_notify(
     let credentials = QqOfficialCredentials::from_value(&channel.credentials);
     let scope = qq_official_scope_for_contact_type(contact_type)
         .ok_or_else(|| "不支持的 QQ 官方机器人联系人类型".to_string())?;
+    // 频道子频道接口不支持「输入中」状态，静默跳过。
+    if scope == QqOfficialSendScope::Channel {
+        return Ok(());
+    }
     let openid = contact_id.trim();
     if openid.is_empty() {
         return Err("联系人标识为空".to_string());
@@ -699,8 +646,6 @@ async fn qq_official_send_input_notify(
             "input_second": QQ_OFFICIAL_INPUT_NOTIFY_SECONDS,
         },
     });
-    qq_official_post_message_body(&credentials, &access_token, scope, openid, &body, None)
-        .await
-        .map_err(|err| err.message)?;
+    qq_official_post_message_body(&credentials, &access_token, scope, openid, &body).await?;
     Ok(())
 }

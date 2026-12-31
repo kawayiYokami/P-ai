@@ -13,6 +13,18 @@ function bindingsWith(remoteImContactConversations: unknown[]) {
 }
 
 describe("未归档会话项的字段投影", () => {
+  it("QQ 三类会话保留真实平台和场景，同名的其他平台不改写", () => {
+    const scenes = ["private", "group", "guild"];
+    const items = scenes.map((remoteContactType) => ({
+      conversationId: `qq-${remoteContactType}`, platform: "qq_official", remoteContactType,
+    }));
+    const state = useChatConversationItemsDerivedState(bindingsWith([
+      ...items, { conversationId: "onebot", platform: "onebot_v11", remoteContactType: "group" },
+    ]));
+    expect(state.chatRemoteImConversationItems.value.map((item) => [item.remotePlatform, item.remoteContactType]))
+      .toEqual([["qq_official", "private"], ["qq_official", "group"], ["qq_official", "guild"], ["onebot_v11", "group"]]);
+  });
+
   it("本地和远程概览都保留自动化数量", () => {
     const state = useChatConversationItemsDerivedState({
       ...bindingsWith([{ conversationId: "remote", automationCount: 3 }]),

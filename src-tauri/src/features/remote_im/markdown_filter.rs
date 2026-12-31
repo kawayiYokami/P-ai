@@ -317,14 +317,9 @@ console.log(result);
             id: "channel-a".to_string(),
             name: "A".to_string(),
             platform: RemoteImPlatform::Dingtalk,
-            enabled: true,
             credentials: serde_json::json!({}),
-            receive_files: true,
-            streaming_send: false,
-            show_tool_calls: false,
             filter_markdown: true,
-            allow_send_files: false,
-            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+            ..Default::default()
         };
         let content = vec![
             serde_json::json!({ "type": "text", "text": "**hello**" }),

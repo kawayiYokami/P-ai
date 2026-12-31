@@ -20,7 +20,7 @@
         <header class="flex shrink-0 items-start justify-between gap-4 border-b border-base-300 px-5 py-4">
           <div class="min-w-0">
             <h3 class="font-semibold">{{ t('config.remoteIm.channelBehaviorSettings') }}</h3>
-            <p class="mt-1 text-xs text-base-content/60">{{ t('config.remoteIm.channelBehaviorSettingsHint') }}</p>
+            <p class="mt-1 text-xs text-base-content/60">{{ t(qqGroupBehavior ? 'config.remoteIm.qq.groupBehaviorHint' : 'config.remoteIm.channelBehaviorSettingsHint') }}</p>
           </div>
           <button type="button" class="btn btn-ghost btn-md btn-square" :title="t('common.close')" @click="closeModal">×</button>
         </header>
@@ -32,7 +32,7 @@
           <!-- 消息策略 -->
           <section class="space-y-4 min-w-0">
             <h4 class="text-sm font-semibold">{{ t('config.remoteIm.channelBehaviorMessagePolicySection') }}</h4>
-            <label class="form-control w-full min-w-0">
+            <label v-if="!qqGroupBehavior" class="form-control w-full min-w-0">
               <div class="py-1"><span class="text-sm">{{ t('config.remoteIm.responseGuidance') }}</span></div>
               <textarea v-model="draft.responseGuidance" :placeholder="t('config.remoteIm.responseGuidancePlaceholder')" class="textarea textarea-bordered textarea-sm min-h-28 w-full break-all" style="overflow-wrap:anywhere; white-space:pre-wrap"></textarea>
               <div class="py-1"><span class="text-xs text-base-content/50 break-all" style="overflow-wrap:anywhere">{{ t('config.remoteIm.responseGuidanceHint') }}</span></div>
@@ -74,7 +74,7 @@
                 <div class="py-1"><span class="text-sm">{{ t('config.remoteIm.assistantDebounceSeconds') }}</span></div>
                 <input v-model.number="draft.pacing.assistantDebounceSeconds" type="number" min="1" class="input input-bordered input-sm w-full min-w-0" />
               </label>
-              <label class="form-control w-full min-w-0">
+              <label v-if="!qqGroupBehavior || fullMessages" class="form-control w-full min-w-0">
                 <div class="py-1"><span class="text-sm">{{ t('config.remoteIm.secretaryInspectionSeconds') }}</span></div>
                 <input v-model.number="draft.pacing.secretaryInspectionSeconds" type="number" min="1" class="input input-bordered input-sm w-full min-w-0" />
               </label>
@@ -167,7 +167,7 @@
           <button type="button" class="btn btn-ghost" :disabled="saving || !savedSnapshot" @click="restoreSaved">{{ t('config.remoteIm.restoreBehaviorSaved') }}</button>
           <button type="button" class="btn btn-primary" :disabled="saving || !dirty || !!validationError" @click="save">
             <span v-if="saving" class="loading loading-spinner loading-xs"></span>
-            <AppIcon name="save" v-else class="size-4" />{{ t('common.save') }}
+            <AppIcon name="save" v-else class="size-4" />{{ t(qqGroupBehavior ? 'config.remoteIm.qq.applyDraft' : 'common.save') }}
           </button>
         </footer>
     </div>
@@ -192,9 +192,12 @@ import {
 
 const props = defineProps<{
   channel: RemoteImChannelConfig | null;
+  qqGroupBehavior?: RemoteImChannelBehaviorSettings;
+  fullMessages?: boolean;
   saveConfigAction: () => Promise<boolean> | boolean;
   setStatusAction: (text: string) => void;
 }>();
+const emit = defineEmits<{ applyGroup: [value: RemoteImChannelBehaviorSettings] }>();
 const { t } = useI18n();
 
 type Draft = {
@@ -289,7 +292,7 @@ const validationError = computed(() => {
 
 function openModal() {
   if (!props.channel) return;
-  draft.value = draftFromSettings(props.channel.behaviorSettings);
+  draft.value = draftFromSettings(props.qqGroupBehavior ?? props.channel.behaviorSettings);
   savedSnapshot.value = JSON.stringify(draft.value);
   editingChannelId.value = props.channel.id;
   error.value = "";
@@ -303,7 +306,7 @@ function closeModal() {
 async function restoreDefaults() {
   const next = draftFromSettings(DEFAULT_REMOTE_IM_CHANNEL_BEHAVIOR_SETTINGS);
   try {
-    next.responseGuidance = await invokeTauri<string>("remote_im_get_default_group_response_guidance");
+    if (!props.qqGroupBehavior) next.responseGuidance = await invokeTauri<string>("remote_im_get_default_group_response_guidance");
   } catch (restoreError) {
     console.warn("[远程IM] 渠道默认应答规则读取失败，保留其他默认值:", restoreError);
   }
@@ -317,7 +320,7 @@ function restoreSaved() {
     draft.value = JSON.parse(savedSnapshot.value) as Draft;
     error.value = "";
   } catch {
-    draft.value = draftFromSettings(props.channel?.behaviorSettings);
+    draft.value = draftFromSettings(props.qqGroupBehavior ?? props.channel?.behaviorSettings);
     error.value = "";
   }
 }
@@ -327,6 +330,11 @@ async function save() {
   const channel = props.channel;
   if (!channel || channel.id !== editingChannelId.value) {
     error.value = t("config.remoteIm.channelBehaviorChannelChanged");
+    return;
+  }
+  if (props.qqGroupBehavior) {
+    emit("applyGroup", settingsFromDraft(draft.value));
+    closeModal();
     return;
   }
   saving.value = true;

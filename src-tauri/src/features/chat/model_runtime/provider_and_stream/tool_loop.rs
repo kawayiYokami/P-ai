@@ -569,6 +569,7 @@ pub(crate) async fn build_genai_tool_loop_runtime(
     tool_abort_state: Option<&AppState>,
     chat_session_key: &str,
     usage_conversation_id: Option<&str>,
+    provider_session_id: &str,
     request_max_attempts: u32,
 ) -> Result<ToolLoopRuntime, String> {
     ToolLoopRuntime::build(
@@ -588,6 +589,7 @@ pub(crate) async fn build_genai_tool_loop_runtime(
         tool_abort_state,
         chat_session_key,
         usage_conversation_id,
+        provider_session_id,
         request_max_attempts,
     )
     .await
@@ -615,6 +617,7 @@ pub(crate) async fn attach_genai_tool_loop_runtime(
     tool_abort_state: Option<&AppState>,
     chat_session_key: &str,
     usage_conversation_id: Option<&str>,
+    provider_session_id: &str,
     request_max_attempts: u32,
 ) -> Result<(), String> {
     let runtime = build_genai_tool_loop_runtime(
@@ -634,6 +637,7 @@ pub(crate) async fn attach_genai_tool_loop_runtime(
         tool_abort_state,
         chat_session_key,
         usage_conversation_id,
+        provider_session_id,
         request_max_attempts,
     )
     .await?;
@@ -1010,6 +1014,81 @@ mod tool_loop_tests {
             codex_originator: None,
             codex_residency_requirement: None,
         }
+    }
+
+    #[tokio::test]
+    async fn qq_guild_provider_headers_isolate_dispatch_but_keep_tool_and_usage_keys() {
+        const CHAT: &str = "qq-board-test";
+        let tool_key = inflight_chat_key("agent-test", Some(CHAT));
+        let events = [crate::tests::qq_board_test_event("11", "查询本板块")];
+        let mut sources = collect_remote_im_sources_matching(&events, &[true], |_| true);
+        let prompt = qq_guild_round_prompt(CHAT, &events, &sources)
+            .expect("合法频道输入")
+            .expect("远端轮");
+        let selected = ApiConfig {
+            request_format: RequestFormat::Codex,
+            ..Default::default()
+        };
+        let on_delta = tauri::ipc::Channel::new(|_| Ok(()));
+        for assistant_id in ["dispatch-a", "dispatch-b"] {
+            let provider_id = dispatch_provider_session_id(&sources, CHAT, assistant_id);
+            let mut api = resolved_api_for_gate();
+            api.request_format = RequestFormat::Codex;
+            api.base_url = "https://example.invalid/v1".into();
+            api.api_key = "synthetic".into();
+            sync_codex_conversation_request_key(&mut api, provider_id);
+            let mut runtime = build_genai_tool_loop_runtime(
+                &AppConfig::default(),
+                &default_agent(),
+                &api,
+                &api.model,
+                prompt.clone(),
+                empty_runtime_tool_assembly(Vec::new()),
+                genai::adapter::AdapterKind::OpenAIResp,
+                &selected,
+                &api,
+                None,
+                None,
+                &on_delta,
+                3,
+                None,
+                &tool_key,
+                Some(CHAT),
+                provider_id,
+                1,
+            )
+            .await
+            .expect("仅构造运行时，不发请求");
+            // 首次请求和工具续调使用同一个运行时；这里只取实际请求选项，不访问网络。
+            for index in 0..2 {
+                runtime.next_round_index = index;
+                let ctx = runtime.request_ctx();
+                assert_eq!(ctx.chat_session_key, "agent-test::qq-board-test");
+                assert_eq!(ctx.usage_conversation_id, Some(CHAT));
+                assert_eq!(ctx.provider_session_id, assistant_id);
+                let fallback = ctx.non_stream_options(ctx.api_config);
+                for options in [ctx.options, &fallback] {
+                    assert_eq!(options.prompt_cache_key.as_deref(), Some(assistant_id));
+                    let headers = options.extra_headers.as_ref().expect("供应商请求头");
+                    for name in ["session-id", "thread-id", "x-client-request-id", "x-pai-session"] {
+                        let mut found = false;
+                        for (key, value) in headers {
+                            if key.as_str().eq_ignore_ascii_case(name) {
+                                assert_eq!(value.as_str(), assistant_id, "错误的 {name}");
+                                found = true;
+                            }
+                        }
+                        assert!(found, "缺少 {name}");
+                    }
+                }
+            }
+        }
+        assert_eq!(dispatch_provider_session_id(&[], CHAT, "local"), CHAT);
+        sources[0].remote_contact_type = "group".into();
+        assert_eq!(dispatch_provider_session_id(&sources, CHAT, "qq-group"), CHAT);
+        sources[0].remote_contact_type = "guild".into();
+        sources[0].platform = RemoteImPlatform::Feishu;
+        assert_eq!(dispatch_provider_session_id(&sources, CHAT, "other"), CHAT);
     }
 
     async fn run_gate_without_context(

@@ -377,6 +377,9 @@ fn enqueue_session_notification_dispatch_with_mode(
     queue_mode: ChatQueueMode,
 ) -> Result<(), String> {
     let normalized_target_conversation_id = target_conversation_id.trim();
+    if qq_chat_binding(state, normalized_target_conversation_id)?.is_some() {
+        return Err(QQ_NO_PROACTIVE_SEND.to_string());
+    }
     let sender = session_notification_dispatch_sender()?;
     runtime_log_info(format!(
         "[聊天] 开始 任务=投递请求入队 动作={} 正文预览={}",

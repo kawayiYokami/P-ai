@@ -3269,8 +3269,8 @@ maxOutputTokens = 8192
         assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
-            "版本必须推进到 12"
+            DATA_MIGRATION_CURRENT_VERSION,
+            "版本必须逐级推进到当前版本"
         );
 
         let provider_path = state
@@ -3456,7 +3456,7 @@ platform = "feishu"
         assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES
+            DATA_MIGRATION_CURRENT_VERSION
         );
 
         let providers = state.config_path.with_file_name("providers");
@@ -3837,7 +3837,7 @@ model = "grok-5"
 
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
+            DATA_MIGRATION_CURRENT_VERSION,
             "读不出来也照常推进版本：迁移不允许失败，也没有『下次重试』这条出路"
         );
         assert_eq!(
@@ -3913,7 +3913,7 @@ model = "grok-4"
         assert!(legacy_toml.exists(), "旧 TOML 留在原地，迁移不删不改");
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES
+            DATA_MIGRATION_CURRENT_VERSION
         );
     }
 
@@ -4401,8 +4401,8 @@ maxOutputTokens = 8192
         assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
-            "版本必须推进到 12"
+            DATA_MIGRATION_CURRENT_VERSION,
+            "版本必须逐级推进到当前版本"
         );
 
         let migrated: Value = serde_json::from_str(
@@ -4535,7 +4535,7 @@ maxOutputTokens = 8192
         let _ = run_app_data_migrations_with_state(&state, &AppConfig::default());
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
+            DATA_MIGRATION_CURRENT_VERSION,
             "读不出来也照常推进版本"
         );
         assert!(legacy_path.is_dir(), "迁移不许动旧数据");
@@ -4668,7 +4668,7 @@ maxOutputTokens = 8192
         );
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
+            DATA_MIGRATION_CURRENT_VERSION,
             "写失败也照常推进版本：迁移不允许失败，也没有『下次重试』"
         );
     }
@@ -5006,6 +5006,117 @@ reasoningEfforts = ["low", "high"]
         );
     }
 
+    // ==================== QQ 场景配置 ====================
+
+    #[test]
+    fn qq_scenes_defaults_keep_contact_permissions_unset() {
+        let channel: RemoteImChannelConfig = serde_json::from_value(serde_json::json!({
+            "id": "bot", "platform": "qq_official", "name": "QQ",
+            "qqScenes": {"group": {"contacts": {"local": {}}}, "guild": {}}
+        }))
+        .expect("读入只有部分场景字段的渠道");
+        let scenes = channel.qq_scenes;
+        assert!(scenes.private.enabled && scenes.group.enabled && scenes.guild.enabled);
+        assert!(scenes.private.allow_send_files && scenes.private.merge_messages);
+        assert!(scenes.group.allow_send_files);
+        assert_eq!(scenes.group.activation_mode, QqActivationMode::Mention);
+        assert_eq!(scenes.group.response_strategy, QqResponseStrategy::SmartJudge);
+        assert_eq!(scenes.group.tool_access, QqToolAccess::Read);
+        assert_eq!(scenes.guild.tool_access, QqToolAccess::Read);
+        assert!(QqToolAccess::Off < QqToolAccess::Read && QqToolAccess::Read < QqToolAccess::Manage);
+        assert_eq!(scenes.group.contacts["local"], QqContactOverride::default());
+        assert!(scenes.private.contacts.is_empty() && scenes.guild.contacts.is_empty());
+    }
+
+    #[test]
+    fn qq_scenes_group_modes_tolerate_dirty_values_and_write_snake_case() {
+        let channel: RemoteImChannelConfig = serde_json::from_value(serde_json::json!({
+            "id": "bot", "platform": "qq_official", "name": "QQ",
+            "qqScenes": {
+                "guild": {"toolAccess": 42},
+                "group": {
+                    "activationMode": "unexpected", "responseStrategy": 42, "toolAccess": "admin",
+                    "contacts": {
+                        "broken": {"activationMode": [], "responseStrategy": "bad", "toolAccess": {}},
+                        "valid": {"activationMode": " Always ", "responseStrategy": "ALWAYS_REPLY"},
+                        "follow": {"activationMode": null, "responseStrategy": null}
+                    }
+                }
+            }
+        }))
+        .expect("脏唤醒、应答或工具权限不应导致渠道反序列化失败");
+        let group = &channel.qq_scenes.group;
+        assert_eq!(channel.qq_scenes.guild.tool_access, QqToolAccess::Off);
+        assert_eq!(group.tool_access, QqToolAccess::Off);
+        assert_eq!(group.contacts["broken"].tool_access, Some(QqToolAccess::Off));
+        assert_eq!(group.activation_mode, QqActivationMode::Never);
+        assert_eq!(group.response_strategy, QqResponseStrategy::SmartJudge);
+        assert_eq!(group.contacts["broken"].activation_mode, Some(QqActivationMode::Never));
+        assert_eq!(group.contacts["broken"].response_strategy, Some(QqResponseStrategy::SmartJudge));
+        assert_eq!(group.contacts["follow"].activation_mode, None);
+        assert_eq!(group.contacts["follow"].response_strategy, None);
+        let raw = serde_json::to_value(group).expect("群设置序列化");
+        assert_eq!(raw["activationMode"], "never");
+        assert_eq!(raw["responseStrategy"], "smart_judge");
+        assert_eq!(raw["contacts"]["valid"]["activationMode"], "always");
+        assert_eq!(raw["contacts"]["valid"]["responseStrategy"], "always_reply");
+    }
+
+    #[test]
+    fn qq_scenes_round_trip_should_preserve_independent_defaults_and_overrides() {
+        let state = config_test_state();
+        let channel: RemoteImChannelConfig = serde_json::from_value(serde_json::json!({
+            "id": " bot ", "platform": "qq_official", "name": " ", "shortId": 11,
+            "qqScenes": {
+                "private": {"agentId": "p", "responseGuidance": "私聊", "mergeMessages": false,
+                    "contacts": {"p1": {"agentId": "专属", "allowSendFiles": false}}},
+                "group": {"agentId": "g", "responseGuidance": "群聊", "toolAccess": "off",
+                    "behavior": {"muteKeywords": ["静默"]},
+                    "contacts": {"g1": {"activationMode": "keyword", "activationKeywords": [],
+                        "responseStrategy": "always_reply", "enabled": false}}},
+                "guild": {"agentId": "c", "responseGuidance": "频道", "toolAccess": "manage",
+                    "contacts": {"c1": {"boardIds": ["board"], "toolAccess": "read"}}}
+            }
+        }))
+        .expect("构造三场景渠道");
+        let mut expected = channel.qq_scenes.clone();
+        let mut config = AppConfig {
+            remote_im_channels: vec![channel, test_remote_im_channel("other", None)],
+            ..Default::default()
+        };
+        normalize_app_config(&mut config);
+        write_config(&state.config_path, &config).expect("写入场景配置");
+        let mut reloaded = read_config(&state.config_path).expect("读回场景配置");
+        let bot = reloaded.remote_im_channels.iter_mut().find(|ch| ch.id == "bot").expect("QQ 渠道");
+        assert_eq!(bot.short_id, Some(11));
+        assert_eq!(bot.name, "bot");
+        assert_eq!(bot.qq_scenes, expected);
+        assert_eq!(bot.qq_scenes.group.contacts["g1"].activation_keywords, Some(Vec::new()));
+        assert_eq!(bot.qq_scenes.private.contacts["p1"].allow_send_files, Some(false));
+        bot.qq_scenes.group.enabled = false;
+        bot.qq_scenes.group.agent_id = "替班".to_string();
+        bot.qq_scenes.group.response_guidance = "只答本群".to_string();
+        expected.group = bot.qq_scenes.group.clone();
+        write_config(&state.config_path, &reloaded).expect("只改群聊再保存");
+        let saved = read_config(&state.config_path).expect("重读修改后的群设置");
+        let bot = saved.remote_im_channels.iter().find(|ch| ch.id == "bot").expect("QQ 渠道");
+        assert_eq!(bot.qq_scenes, expected);
+        assert_eq!(bot.qq_scenes.group.contacts["g1"].enabled, Some(false));
+        let dir = state.config_path.with_file_name("remote_contacts");
+        let other = read_json_file_value(&dir.join("other.json")).expect("其他平台");
+        assert!(other.get("qqScenes").is_none());
+        assert!(other.get("behaviorSettings").is_some());
+        let raw = read_json_file_value(&dir.join("bot.json")).expect("QQ 渠道落盘");
+        assert!(raw.get("behaviorSettings").is_none());
+        assert_eq!(raw["qqScenes"]["guild"]["toolAccess"], "manage");
+        assert_eq!(raw["qqScenes"]["group"]["toolAccess"], "off");
+        assert_eq!(
+            raw["qqScenes"]["private"]["contacts"]["p1"],
+            serde_json::json!({"agentId": "专属", "allowSendFiles": false}),
+            "未覆盖的选项不应写为 null 或写入其他场景的字段"
+        );
+    }
+
     // ==================== 远程 IM 渠道短 ID ====================
 
     fn test_remote_im_channel(id: &str, short_id: Option<u64>) -> RemoteImChannelConfig {
@@ -5014,14 +5125,9 @@ reasoningEfforts = ["low", "high"]
             short_id,
             name: id.to_string(),
             platform: RemoteImPlatform::Feishu,
-            enabled: true,
             credentials: serde_json::json!({}),
             receive_files: false,
-            streaming_send: false,
-            show_tool_calls: false,
-            filter_markdown: false,
-            allow_send_files: false,
-            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+            ..Default::default()
         }
     }
 

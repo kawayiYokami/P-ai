@@ -1,4 +1,5 @@
 import type {
+  QqSceneSettings,
   RemoteImChannelBehaviorSettings,
   RemoteImContact,
   RemoteImGroupReplyPacing,
@@ -99,6 +100,18 @@ export function cloneChannelBehaviorSettings(
   value?: PartialChannelBehaviorSettings | null,
 ): RemoteImChannelBehaviorSettings {
   return normalizeChannelBehaviorSettings(value);
+}
+
+export function createQqSceneSettings(): QqSceneSettings {
+  const base = () => ({ enabled: true, agentId: "", responseGuidance: "", contacts: {} });
+  return {
+    private: { ...base(), mergeMessages: true, allowSendFiles: true },
+    group: {
+      ...base(), activationMode: "mention", activationKeywords: [], responseStrategy: "smart_judge",
+      behavior: cloneChannelBehaviorSettings(), allowSendFiles: true, toolAccess: "read",
+    },
+    guild: { ...base(), toolAccess: "read" },
+  };
 }
 
 export function parseSpaceSeparatedList(raw: string): string[] {

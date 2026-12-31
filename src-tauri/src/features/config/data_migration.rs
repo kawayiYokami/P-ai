@@ -626,6 +626,11 @@ fn run_app_data_migrations_with_state(
                 DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
                 migrate_v11_to_v12(&context),
             ),
+            12 => (
+                "v12_to_v13",
+                DATA_MIGRATION_VERSION_V13_QQ_SCENES,
+                migrate_v12_to_v13(&context),
+            ),
             // 不在表里的版本＝数据异常，直接退出，不做任何猜测。
             _ => break,
         };
@@ -4005,5 +4010,326 @@ mod remote_contact_workspace_migration_tests {
             "尾部斜杠、level 大小写、逐字前缀变体都必须识别为本体后过滤"
         );
         assert_eq!(workspaces[0]["id"], "ws-sub");
+    }
+}
+
+// ==================== V13：QQ 官方机器人按场景接管 ====================
+
+/// 只取迁移需要的字段。联系人原行仍是收发、文件、会话、工作区等绑定的权威来源。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MigrationV13QqContact {
+    bound_agent_id: Option<String>,
+    allow_send: Option<bool>,
+    allow_receive: Option<bool>,
+    activation_mode: Option<QqActivationMode>,
+    activation_keywords: Option<Vec<String>>,
+    #[serde(default)]
+    response_strategy: Value,
+}
+
+fn migration_v13_qq_contacts(
+    db: &rusqlite::Connection,
+    channel_id: &str,
+    scenes: &mut QqSceneSettings,
+) -> rusqlite::Result<()> {
+    let mut statement = db.prepare(
+        "SELECT id, remote_contact_type, config_json FROM remote_im_contacts
+         WHERE channel_id = ?1 AND platform = 'qq_official'",
+    )?;
+    let rows = statement.query_map([channel_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, kind, raw) = match row {
+            Ok(row) => row,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=V13读取QQ联系人 渠道={channel_id} 错误={err}"
+                ));
+                continue;
+            }
+        };
+        let contacts = match kind.as_str() {
+            "private" => &mut scenes.private.contacts,
+            "group" => &mut scenes.group.contacts,
+            "guild" => &mut scenes.guild.contacts,
+            _ => continue,
+        };
+        let contact = match serde_json::from_str::<MigrationV13QqContact>(&raw) {
+            Ok(contact) => contact,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=V13解析QQ联系人 联系人={id} 错误={err}"
+                ));
+                continue;
+            }
+        };
+        let agent_id = contact
+            .bound_agent_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        let authorized_group = kind == "group"
+            && (contact.allow_receive == Some(true) || contact.allow_send == Some(true));
+        if agent_id.is_none() && !authorized_group {
+            continue;
+        }
+        let settings = contacts.entry(id).or_default();
+        if let Some(agent_id) = agent_id {
+            settings.agent_id.get_or_insert_with(|| agent_id.to_string());
+        }
+        if authorized_group {
+            // 固定旧缺省值，尤其不能让旧的「从不唤醒」因缺字段变成新默认「提及」。
+            settings.activation_mode.get_or_insert(match contact.activation_mode {
+                Some(QqActivationMode::Always) => QqActivationMode::Always,
+                Some(QqActivationMode::Keyword) => QqActivationMode::Keyword,
+                // 旧联系人尚不支持 mention，不能把旧的无效值变为有效触发。
+                Some(QqActivationMode::Never | QqActivationMode::Mention) | None => QqActivationMode::Never,
+            });
+            settings
+                .activation_keywords
+                .get_or_insert_with(|| contact.activation_keywords.unwrap_or_default());
+            // V12 对可读字符串仅识别 smart_judge，其余均为必答；缺失和错类型不补必答。
+            let strategy = match contact.response_strategy.as_str() {
+                Some(raw) if !raw.trim().eq_ignore_ascii_case("smart_judge") => {
+                    QqResponseStrategy::AlwaysReply
+                }
+                _ => QqResponseStrategy::SmartJudge,
+            };
+            settings.response_strategy.get_or_insert(strategy);
+        }
+    }
+    Ok(())
+}
+
+fn migration_v13_qq_channel(
+    path: &std::path::Path,
+    db: Option<&rusqlite::Connection>,
+) -> Result<bool, String> {
+    let bytes = fs::read(path).map_err(|err| format!("读取渠道失败：{err}"))?;
+    let mut channel: Value = serde_json::from_slice(&bytes)
+        .map_err(|err| format!("解析渠道失败：{err}"))?;
+    if channel["platform"] != "qq_official" {
+        return Ok(false);
+    }
+    let channel_id = channel["id"].as_str().unwrap_or_default().trim();
+    if channel_id.is_empty() {
+        return Err("缺少渠道 ID".to_string());
+    }
+    // V11 拆分或启动补号可能已序列化出默认 qqScenes；不能仅凭键存在跳过旧资料。
+    let mut scenes: QqSceneSettings = match channel.get("qqScenes") {
+        Some(value) => serde_json::from_value(value.clone())
+            .map_err(|err| format!("解析场景失败：{err}"))?,
+        None => QqSceneSettings::default(),
+    };
+    if let Some(value) = channel.get("behaviorSettings") {
+        let behavior: RemoteImChannelBehaviorSettings = serde_json::from_value(value.clone())
+            .map_err(|err| format!("解析群行为失败：{err}"))?;
+        if scenes.group.behavior == RemoteImChannelBehaviorSettings::default() {
+            if scenes.group.response_guidance.is_empty() {
+                scenes.group.response_guidance.clone_from(&behavior.response_guidance);
+            }
+            scenes.group.behavior = behavior;
+        }
+    }
+    if let Some(db) = db {
+        if let Err(err) = migration_v13_qq_contacts(db, channel_id, &mut scenes) {
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=V13查询QQ联系人 渠道={channel_id} 错误={err}"
+            ));
+        }
+    }
+    channel["qqScenes"] = serde_json::to_value(scenes).map_err(|err| err.to_string())?;
+    if let Some(fields) = channel.as_object_mut() {
+        fields.remove("behaviorSettings");
+    }
+    let body = serde_json::to_vec_pretty(&channel).map_err(|err| err.to_string())?;
+    let temp = path.with_extension("json.v13.tmp");
+    fs::write(&temp, body).map_err(|err| format!("写入临时渠道文件失败：{err}"))?;
+    fs::rename(temp, path).map_err(|err| format!("替换渠道文件失败：{err}"))?;
+    Ok(true)
+}
+
+fn migrate_v12_to_v13(context: &DataMigrationContext<'_>) -> bool {
+    let dir = context.state.config_path.with_file_name("remote_contacts");
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=V13读取渠道目录 错误={err}"
+            ));
+            return false;
+        }
+    };
+    let db_path = app_layout_state_dir(&context.state.data_path).join("state.sqlite");
+    let db = rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|err| {
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=V13读取QQ联系人库 错误={err}"
+            ));
+        })
+        .ok();
+    let mut changed = false;
+    for entry in entries {
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=V13读取渠道目录项 错误={err}"
+                ));
+                continue;
+            }
+        };
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        match migration_v13_qq_channel(&path, db.as_ref()) {
+            Ok(written) => changed |= written,
+            Err(err) => runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=V13拆分QQ场景 文件={} 错误={err}",
+                path.display()
+            )),
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod qq_scenes_migration_tests {
+    use super::*;
+
+    fn sandbox() -> AppState {
+        let state = crate::tests::test_chat_runtime_state();
+        state_service_set_message_store_migration_version(&state, MESSAGE_STORE_MIGRATION_CURRENT_VERSION)
+            .expect("标记消息库就绪");
+        state_service_set_data_migration_version(&state, DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES)
+            .expect("设置合成数据为 V12");
+        write_config(&state.config_path, &AppConfig::default()).expect("写沙盒主配置");
+        state
+    }
+
+    #[test]
+    fn qq_scenes_migrate_bound_agents_and_authorized_group_rules_once() {
+        let state = sandbox();
+        let dir = state.config_path.with_file_name("remote_contacts");
+        let path = dir.join("robot.json");
+        let old_channel = serde_json::json!({
+            "id": "robot", "platform": "qq_official", "name": "机器人", "shortId": 5,
+            "behaviorSettings": {"responseGuidance": "只在群里", "patienceSeconds": 123,
+                "groupReplyPacing": {"secretaryInspectionSeconds": 321}},
+            "extension": "不动其他渠道字段"
+        });
+        fs::write(&path, old_channel.to_string()).expect("种入 QQ 渠道");
+        let other = r#"{"id":"x","platform":"onebot_v11","name":"其他","behaviorSettings":{}}"#;
+        fs::write(dir.join("x.json"), other).expect("种入非 QQ 渠道");
+        let db = state_db_open(&state.data_path).expect("打开沙盒状态库");
+        let insert = |id: &str, channel_id: &str, kind: &str, raw: &str| {
+            db.execute(
+                "INSERT INTO remote_im_contacts
+                 (id, channel_id, platform, remote_contact_type, remote_contact_id, config_json)
+                 VALUES (?1, ?2, 'qq_official', ?3, ?4, ?5)",
+                rusqlite::params![id, channel_id, kind, format!("remote-{id}"), raw],
+            )
+            .expect("写入合成联系人");
+        };
+        let group = serde_json::json!({
+            "allowReceive": true, "allowSend": true, "allowSendFiles": false,
+            "boundAgentId": "group-agent", "boundConversationId": "conv", "groupId": "list",
+            "activationMode": "keyword", "activationKeywords": ["答疑"], "responseStrategy": "always_reply"
+        }).to_string();
+        insert("g", "robot", "group", &group);
+        insert("p", "robot", "private", r#"{"boundAgentId":"p-agent","activationMode":"always"}"#);
+        insert("c", "robot", "guild", r#"{"boundAgentId":"c-agent","allowReceive":true,"allowSend":true}"#);
+        insert("off", "robot", "group", r#"{"boundAgentId":" ","activationMode":"always"}"#);
+        insert("partial", "robot", "group", r#"{"allowReceive":true}"#);
+        insert(
+            "dirty",
+            "robot",
+            "group",
+            r#"{"allowSend":true,"boundAgentId":"dirty-agent","activationMode":"invalid","responseStrategy":42}"#,
+        );
+        insert(
+            "legacy-text",
+            "robot",
+            "group",
+            r#"{"allowReceive":true,"allowSend":true,"activationMode":"always","responseStrategy":"garbage"}"#,
+        );
+        insert("other", "second", "group", &group);
+        insert("unknown", "robot", "channel", &group);
+        insert("bad", "robot", "group", "{");
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+        assert_eq!(state_service_get_data_migration_version(&state).expect("版本"), DATA_MIGRATION_CURRENT_VERSION);
+        let migrated = read_json_file_value(&path).expect("读取迁移结果");
+        assert!(migrated.get("behaviorSettings").is_none());
+        assert_eq!(migrated["extension"], old_channel["extension"]);
+        let config = read_config(&state.config_path).expect("重载配置");
+        let bot = config.remote_im_channels.iter().find(|ch| ch.id == "robot").expect("QQ 渠道");
+        assert_eq!(bot.short_id, Some(5));
+        let scenes = &bot.qq_scenes;
+        assert_eq!(scenes.private.contacts.len(), 1);
+        assert_eq!(scenes.private.contacts["p"], QqContactOverride {
+            agent_id: Some("p-agent".to_string()), ..Default::default()
+        });
+        assert_eq!(scenes.guild.contacts.len(), 1);
+        assert_eq!(scenes.guild.contacts["c"], QqContactOverride {
+            agent_id: Some("c-agent".to_string()), ..Default::default()
+        }, "频道绑定不代表已选择板块或允许管理");
+        assert!(scenes.private.response_guidance.is_empty());
+        assert!(scenes.guild.response_guidance.is_empty());
+        assert_eq!(scenes.group.response_guidance, "只在群里");
+        assert_eq!(scenes.group.behavior.patience_seconds, 123);
+        assert_eq!(scenes.group.behavior.group_reply_pacing.secretary_inspection_seconds, 321);
+        assert_eq!(scenes.group.contacts.len(), 4);
+        let legacy_text = &scenes.group.contacts["legacy-text"];
+        assert_eq!(legacy_text.activation_mode, Some(QqActivationMode::Always));
+        assert_eq!(legacy_text.response_strategy, Some(QqResponseStrategy::AlwaysReply));
+        assert_eq!(scenes.group.contacts["g"], QqContactOverride {
+            agent_id: Some("group-agent".to_string()),
+            activation_mode: Some(QqActivationMode::Keyword),
+            activation_keywords: Some(vec!["答疑".to_string()]),
+            response_strategy: Some(QqResponseStrategy::AlwaysReply),
+            ..Default::default()
+        });
+        assert_eq!(scenes.group.contacts["partial"].activation_mode, Some(QqActivationMode::Never));
+        let dirty = &scenes.group.contacts["dirty"];
+        assert_eq!(dirty.agent_id.as_deref(), Some("dirty-agent"));
+        assert_eq!(dirty.activation_mode, Some(QqActivationMode::Never));
+        assert_eq!(dirty.response_strategy, Some(QqResponseStrategy::SmartJudge));
+        let preserved: String = db.query_row(
+            "SELECT config_json FROM remote_im_contacts WHERE id='g'", [], |row| row.get(0),
+        ).expect("回读原联系人");
+        assert_eq!(preserved, group, "旧授权、人格、会话与分组不变");
+        assert_eq!(fs::read_to_string(dir.join("x.json")).expect("其他平台"), other);
+
+        insert("late", "robot", "group", &group);
+        assert!(!run_app_data_migrations_with_state(&state, &config));
+        assert_eq!(read_json_file_value(&path).expect("再读"), migrated, "之后自动绑定不再生成覆盖");
+    }
+
+    #[test]
+    fn qq_scenes_migrate_after_short_id_write_and_skip_corrupt_channel() {
+        let state = sandbox();
+        let dir = state.config_path.with_file_name("remote_contacts");
+        let path = dir.join("bot.json");
+        fs::write(&path, r#"{"id":"bot","platform":"qq_official","name":"合成渠道","behaviorSettings":{"muteKeywords":["请安静"]}}"#).expect("旧渠道");
+        backfill_app_config_short_ids(&state).expect("模拟启动在迁移前补短号");
+        let before = read_json_file_value(&path).expect("读取已补号的渠道");
+        assert!(before["shortId"].is_number());
+        assert!(before["qqScenes"].is_object());
+        let bad_path = dir.join("broken.json");
+        fs::write(&bad_path, "{broken").expect("写坏渠道");
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+        assert_eq!(state_service_get_data_migration_version(&state).expect("版本"), DATA_MIGRATION_CURRENT_VERSION);
+        assert_eq!(fs::read_to_string(bad_path).expect("坏渠道"), "{broken");
+        let saved = read_json_file_value(&path).expect("读回补号渠道");
+        assert_eq!(saved["qqScenes"]["group"]["behavior"]["muteKeywords"], serde_json::json!(["请安静"]));
+        assert_eq!(saved["shortId"], before["shortId"]);
     }
 }

@@ -453,6 +453,42 @@ export type RemoteImChannelConfig = {
   filterMarkdown: boolean;
   allowSendFiles: boolean;
   behaviorSettings?: RemoteImChannelBehaviorSettings;
+  qqScenes?: QqSceneSettings;
+};
+
+export type QqToolAccess = "off" | "read" | "manage";
+export type QqContactOverride = {
+  enabled?: boolean;
+  agentId?: string;
+  responseGuidance?: string;
+  boardIds?: string[];
+  toolAccess?: QqToolAccess;
+  activationMode?: string;
+  activationKeywords?: string[];
+  responseStrategy?: string;
+  allowSendFiles?: boolean;
+};
+
+type QqSceneBase = {
+  enabled: boolean;
+  agentId: string;
+  responseGuidance: string;
+  contacts: Record<string, QqContactOverride>;
+};
+export type QqPrivateSettings = QqSceneBase & { mergeMessages: boolean; allowSendFiles: boolean };
+export type QqGroupSettings = QqSceneBase & {
+  activationMode: string;
+  activationKeywords: string[];
+  responseStrategy: string;
+  behavior: RemoteImChannelBehaviorSettings;
+  allowSendFiles: boolean;
+  toolAccess: QqToolAccess;
+};
+export type QqGuildSettings = QqSceneBase & { toolAccess: QqToolAccess };
+export type QqSceneSettings = {
+  private: QqPrivateSettings;
+  group: QqGroupSettings;
+  guild: QqGuildSettings;
 };
 
 export type RemoteImGroupReplyPacing = {
@@ -1416,6 +1452,7 @@ export type ConversationPreviewMessage = {
 };
 
 export type ChatConversationOverviewItem = {
+  remotePlatform?: string;
   conversationId: string;
   title: string;
   summaryTitle?: string;

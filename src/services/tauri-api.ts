@@ -194,6 +194,7 @@ const WEB_BRIDGE_COMMAND_TIMEOUT_MS: Record<string, number> = {
   mcp_list_server_tools: WEB_BRIDGE_LONG_TIMEOUT_MS,
   preview_import_angel_memories: WEB_BRIDGE_LONG_TIMEOUT_MS,
   qq_official_bind_start: WEB_BRIDGE_LONG_TIMEOUT_MS,
+  qq_official_sync_channel_contacts: WEB_BRIDGE_LONG_TIMEOUT_MS,
   quick_genai_chat: WEB_BRIDGE_LONG_TIMEOUT_MS,
   refresh_models: WEB_BRIDGE_LONG_TIMEOUT_MS,
   remote_im_weixin_oc_get_login_status: WEB_BRIDGE_LONG_TIMEOUT_MS,
@@ -2163,6 +2164,9 @@ const TRANSPORT_COMMAND_CANONICAL_NAMES: Record<string, string> = Object.entries
   }, {});
 
 const TAURI_INPUT_WRAPPED_COMMANDS = new Set([
+  "qq_official_sync_channel_contacts",
+  "qq_official_list_guild_boards",
+  "qq_official_scene_status",
   "chat.send",
   "chat.stop",
   "toolReview.reports.list",
