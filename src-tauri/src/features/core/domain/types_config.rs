@@ -1298,10 +1298,30 @@ impl From<Value> for QqResponseStrategy {
     }
 }
 
+/// 只决定已获准的远程消息由谁回答，不改变唤醒条件或权限。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", from = "Value")]
+enum QqReplyMode {
+    #[default]
+    Delegate,
+    Direct,
+}
+
+impl From<Value> for QqReplyMode {
+    fn from(value: Value) -> Self {
+        match value.as_str() {
+            Some("direct") => Self::Direct,
+            _ => Self::Delegate,
+        }
+    }
+}
+
 /// 各场景独立按本地 RemoteImContact.id 索引。未指定的值不授予任何新权限。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct QqContactOverride {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_mode: Option<QqReplyMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agent_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1350,6 +1370,7 @@ impl Default for QqPrivateSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct QqGroupSettings {
+    reply_mode: QqReplyMode,
     enabled: bool,
     agent_id: String,
     response_guidance: String,
@@ -1365,6 +1386,7 @@ struct QqGroupSettings {
 impl Default for QqGroupSettings {
     fn default() -> Self {
         Self {
+            reply_mode: QqReplyMode::default(),
             enabled: true,
             agent_id: String::new(),
             response_guidance: String::new(),
@@ -1382,6 +1404,7 @@ impl Default for QqGroupSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct QqGuildSettings {
+    reply_mode: QqReplyMode,
     enabled: bool,
     agent_id: String,
     response_guidance: String,
@@ -1392,6 +1415,7 @@ struct QqGuildSettings {
 impl Default for QqGuildSettings {
     fn default() -> Self {
         Self {
+            reply_mode: QqReplyMode::default(),
             enabled: true,
             agent_id: String::new(),
             response_guidance: String::new(),

@@ -241,7 +241,7 @@ async fn qq_bound_query(
     name: &str,
     mut args: QqQueryArgs,
 ) -> Result<Value, String> {
-    let target = remote_im_load_tool_target(state, session).await?;
+    let target = qq_load_query_target(state, session, turn).await?;
     turn.check_target(&target)?;
     if args.action == "get_guild_member_list" {
         args.query
@@ -285,7 +285,7 @@ async fn qq_bound_query(
     }
     let token = qq_official_manager().access_token(&target.channel).await?;
     // 弹窗和取令牌均可能跨过暂停、撤权或新一轮调度，发请求前重新核对。
-    let latest = remote_im_load_tool_target(state, session).await?;
+    let latest = qq_load_query_target(state, session, turn).await?;
     target.check_same_qq_turn(&latest)?;
     if qq_authorized_path(&latest, name, &args)? != path {
         return Err("QQ 操作目标已变更".into());
@@ -832,6 +832,18 @@ async fn remote_im_send_content_payload_for_source(
     action: &str,
     source: Option<&RemoteImActivationSource>,
 ) -> Result<Value, String> {
+    remote_im_send_content_typed(state, channel, contact, content, stop_tool_loop, action, source).await.map_err(|err| err.message)
+}
+
+async fn remote_im_send_content_typed(
+    state: &AppState,
+    channel: &RemoteImChannelConfig,
+    contact: &RemoteImContact,
+    content: Vec<Value>,
+    stop_tool_loop: bool,
+    action: &str,
+    source: Option<&RemoteImActivationSource>,
+) -> Result<Value, RemoteImSdkSendError> {
     let mut reply_target_platform_message_id = None;
     let delivery;
     let contact = if channel.platform == RemoteImPlatform::QqOfficial
@@ -853,7 +865,7 @@ async fn remote_im_send_content_payload_for_source(
     };
     let mut content = content;
     if content.is_empty() {
-        return Err("发送内容不能为空".to_string());
+        return Err("发送内容不能为空".to_string().into());
     }
     let muted = remote_im_contact_is_muted(state, &contact.id)?;
     if muted {
@@ -870,7 +882,7 @@ async fn remote_im_send_content_payload_for_source(
         return Err(format!(
             "联系人“{}”处于闭嘴状态，已拦截外发",
             remote_im_contact_log_label(contact)
-        ));
+        ).into());
     }
     // 群聊消息引用：只有 OneBot v11 群聊处理 `[#n]` 标记，其他渠道原样透传。
     if matches!(contact.platform, RemoteImPlatform::OnebotV11)
@@ -921,9 +933,17 @@ async fn remote_im_send_content_payload_for_source(
                 ),
             )
             .await;
-            return Err(err.message);
+            return Err(err);
         }
     };
+    if let Some(source) = source.filter(|s| s.platform == RemoteImPlatform::QqOfficial
+        && matches!(s.remote_contact_type.as_str(), "guild" | "group")) {
+        let filtered = remote_im_payload_with_channel_markdown_filtered(&send_channel, &payload);
+        let text = qq_sent_history_text(&filtered);
+        if let Err(err) = qq_append_sent_history(state, source, &text).await {
+            runtime_log_warn(format!("[QQ] 回复已送达，记录历史失败：{err}"));
+        }
+    }
     remote_im_append_contact_log_async(
         contact,
         "info",

@@ -1,3 +1,5 @@
+include!("delegate_runtime/qq_reply.rs");
+
 fn delegate_parse_session_parts(session_id: &str) -> (String, String, Option<String>) {
     let parts = session_id
         .split("::")

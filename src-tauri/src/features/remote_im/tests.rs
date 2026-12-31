@@ -2508,6 +2508,7 @@
         let state = remote_im_test_state();
         let (mut bot, mut guild) = qq_scene_fixture("guild");
         guild.remote_contact_id = "123".into();
+        bot.qq_scenes.guild.reply_mode = QqReplyMode::Direct;
         bot.qq_scenes.guild.contacts.insert(
             guild.id.clone(),
             QqContactOverride {
@@ -2559,6 +2560,18 @@
             let source = resolve_remote_im_auto_send_source(&state, &id, true)
                 .expect("解析自动回复").expect("唯一有效来源");
             assert_eq!(source.qq_message_id.as_deref(), Some(msg));
+            let mut attempts = 0;
+            qq_store_claimed_guild_history(&state, &batch[0], &source, || {
+                attempts += 1;
+                std::future::ready(Err("合成历史写入失败".to_owned()))
+            }).await.expect("历史故障不能吞掉仍获授权的回复");
+            assert_eq!(attempts, 2);
+            assert!(qq_claim_reply_event(&state, &batch[0]).expect("查询重复事件").is_none());
+            let mut invalid = source.clone();
+            invalid.qq_board_id = Some("999".into());
+            assert!(qq_store_claimed_guild_history(&state, &batch[0], &invalid, || {
+                std::future::ready(Err("合成历史写入失败".to_owned()))
+            }).await.is_err());
             let delivery = qq_reply_delivery(&bound, &source).expect("解析回源板块");
             assert_eq!(delivery.remote_contact_type, "channel");
             assert_eq!(delivery.remote_contact_id, board);
@@ -2782,6 +2795,156 @@
         );
 
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    fn qq_group_inspection_fixture(mode: Option<QqReplyMode>) -> (AppState, RemoteImContact) {
+        let state = remote_im_test_state();
+        let (mut bot, contact) = qq_scene_fixture("group");
+        bot.qq_scenes.group.agent_id = DEFAULT_AGENT_ID.into();
+        bot.qq_scenes.group.behavior.group_reply_pacing.assistant_debounce_seconds = 300;
+        bot.qq_scenes.group.contacts.insert(contact.id.clone(), QqContactOverride {
+            enabled: Some(true),
+            reply_mode: mode,
+            ..Default::default()
+        });
+        state_write_config_cached(&state, &AppConfig {
+            remote_im_channels: vec![bot],
+            ..Default::default()
+        }).expect("合成 QQ 群设置");
+        state_write_agents_cached(&state, &[
+            remote_im_test_agent(DEFAULT_AGENT_ID, "主助理"), default_user_persona(),
+        ]).expect("合成群负责人");
+        state_service_upsert_remote_im_contact(&state, &contact).expect("合成群联系人");
+        (state, contact)
+    }
+
+    fn qq_group_inspection_action(state: &AppState, contact: &RemoteImContact) -> RemoteImGroupReplyTimerAction {
+        let key = remote_im_group_reply_state_key(state, &contact.id);
+        let store = lock_remote_im_inspection_schedule_store();
+        let scheduled = store.next_inspection.get(&key).expect("真实点名已排期");
+        assert_eq!(scheduled.kind, RemoteImGroupReplyTimerKind::Mention);
+        RemoteImGroupReplyTimerAction {
+            state_key: key,
+            contact_id: contact.id.clone(),
+            kind: scheduled.kind,
+            due_at: scheduled.due_at,
+            delay: std::time::Duration::ZERO,
+        }
+    }
+
+    #[tokio::test]
+    async fn qq_group_inspection_delegates_one_batch_with_real_history_ids_without_guided_ingress() {
+        let (state, group) = qq_group_inspection_fixture(None);
+        let mut inputs = Vec::new();
+        for mentioned in [false, true, true, false] {
+            let input = qq_scene_input(&group, serde_json::json!({"qqGroupAt": mentioned}));
+            inputs.push(input.platform_message_id.clone().expect("平台号"));
+            let result = remote_im_enqueue_message_internal(input, &state).await.expect("群入站");
+            assert_eq!(result.activate_assistant, mentioned);
+            if inputs.len() == 1 {
+                let key = remote_im_group_reply_state_key(&state, &group.id);
+                assert!(!lock_remote_im_inspection_schedule_store().next_inspection.contains_key(&key));
+            }
+        }
+        let action = qq_group_inspection_action(&state, &group);
+        let contact = state_service_get_remote_im_contact(&state, &group.id).expect("查绑定").expect("群");
+        let expert = contact.bound_conversation_id.as_deref().expect("专家会话");
+        let history = remote_im_secretary_storage_conversation_id(&state, expert, &contact).expect("秘书仓");
+        let records = conversation_service_v2().get_conversation_recent_messages(&state, &history, 10)
+            .expect("已落库群流水");
+        let last = records.last().expect("最后一条跟话");
+        set_conversation_runtime_state(&state, expert, MainSessionState::AssistantStreaming).expect("专家忙");
+        // 替代真正的模型执行。只写本测试临时目录，保留每一次调用和未去重的本地 ID。
+        remote_im_group_reply_inspect(&state, action.clone(), |app, event| {
+            let (source, _) = qq_claim_reply_event(app, &event)?.ok_or("重复认领")?;
+            let (_, trigger) = qq_reply_trigger(&event, &source)?;
+            let captured = serde_json::json!({
+                "trigger": trigger.id,
+                "ids": event.messages.iter().map(|m| &m.id).collect::<Vec<_>>(),
+                "platform": source.qq_message_id,
+            });
+            std::fs::write(app.data_path.with_extension("batch"), captured.to_string())
+                .map_err(|err| err.to_string())
+        }).await;
+        let captured: Value = serde_json::from_slice(&std::fs::read(state.data_path.with_extension("batch"))
+            .expect("收到一次群委托")).expect("读取批次");
+        assert_eq!(captured["platform"], inputs[2]);
+        assert_eq!(captured["trigger"], records[records.len() - 2].id);
+        assert_eq!(captured["ids"], serde_json::json!(records[records.len() - 3..].iter().map(|m| &m.id).collect::<Vec<_>>()));
+        assert_eq!(remote_im_contact_processed_cursor(&state, &group.id).expect("游标").as_deref(), Some(last.id.as_str()));
+        assert!(!lock_remote_im_inspection_schedule_store().next_inspection.contains_key(&action.state_key));
+        assert!(!read_conversation_runtime_snapshot(&state, expert).expect("专家状态").has_pending_queue);
+        assert!(get_conversation_remote_im_activation_sources(&state, expert).expect("专家来源").is_empty());
+        let runtime = lock_remote_im_contact_runtime_states(&state).expect("群状态");
+        assert_eq!(runtime[&group.id].work_state, RemoteImWorkState::Idle);
+        assert_eq!(runtime[&group.id].presence_state, RemoteImPresenceState::Present);
+        assert!(runtime[&group.id].last_success_reply_at.is_none());
+        // 尾部跟话未触发，但不应覆盖这批点名的应答来源。
+        assert_eq!(runtime[&group.id].notice.as_ref().map(|n| n.level), Some(RemoteImContactNoticeLevel::Info));
+    }
+
+    #[tokio::test]
+    async fn qq_group_first_mention_can_guide_and_only_confirmed_text_enters_history() {
+        let (state, group) = qq_group_inspection_fixture(Some(QqReplyMode::Direct));
+        let input = qq_scene_input(&group, serde_json::json!({"qqGroupAt": true}));
+        let expert = remote_im_enqueue_message_internal(input, &state).await.expect("首条点名").conversation_id;
+        let contact = state_service_get_remote_im_contact(&state, &group.id).expect("查绑定").expect("群");
+        let history = remote_im_secretary_storage_conversation_id(&state, &expert, &contact).expect("秘书仓");
+        let recent = || conversation_service_v2().get_conversation_recent_messages(&state, &history, 10).expect("秘书流水");
+        let before = recent();
+        set_conversation_runtime_state(&state, &expert, MainSessionState::AssistantStreaming).expect("专家忙");
+        let action = qq_group_inspection_action(&state, &group);
+        remote_im_group_reply_inspect(&state, action, |_, _| Err("不应委托".into())).await;
+        let event = {
+            let slots = state.conversation_runtime_slots.lock().expect("专家槽");
+            let queue = &slots[&expert].pending_queue;
+            assert_eq!(queue.len(), 1);
+            queue[0].clone()
+        };
+        assert!(remote_im_event_is_guided_direct_dispatch(&event));
+        assert_eq!(event.messages.len(), 1);
+        assert_eq!(event.messages[0].id, before.last().expect("本地原文").id);
+        let sources = collect_remote_im_sources_matching(&[event], &[true], |_| true);
+        let source = resolve_bound_remote_im_activation_source(&sources).expect("唯一群来源");
+        remote_im_writeback_group_intermediate_to_secretary(&state, &source, "未确认正文").await;
+        remote_im_writeback_group_files_to_secretary(&state, &contact, &["local.txt".into()]).await;
+        assert_eq!(recent().len(), before.len());
+        qq_append_sent_history(&state, &source, "实际已发").await.expect("发送确认");
+        let after = recent();
+        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(message_text_parts(after.last().expect("回执")), Some("实际已发".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn qq_group_missing_first_anchor_stops_without_requeue_or_cursor_advance() {
+        let (state, group) = qq_group_inspection_fixture(None);
+        let input = qq_scene_input(&group, serde_json::json!({"qqGroupAt": true}));
+        let expert = remote_im_enqueue_message_internal(input, &state).await.expect("群入站").conversation_id;
+        let action = qq_group_inspection_action(&state, &group);
+        lock_remote_im_inspection_schedule_store().next_inspection.get_mut(&action.state_key)
+            .expect("首轮排期").anchor_message_id = "missing-anchor".into();
+        remote_im_group_reply_inspect(&state, action.clone(), |_, _| panic!("失效原文不能发起委托")).await;
+        assert!(!lock_remote_im_inspection_schedule_store().next_inspection.contains_key(&action.state_key));
+        assert!(remote_im_contact_processed_cursor(&state, &group.id).expect("读取游标").is_none());
+        assert!(!read_conversation_runtime_snapshot(&state, &expert).expect("专家状态").has_pending_queue);
+        let runtime = lock_remote_im_contact_runtime_states(&state).expect("群状态");
+        assert_eq!(runtime[&group.id].work_state, RemoteImWorkState::Idle);
+    }
+
+    #[tokio::test]
+    async fn qq_group_delegate_failure_closes_inspection_and_never_falls_back_to_expert() {
+        let (state, group) = qq_group_inspection_fixture(None);
+        let input = qq_scene_input(&group, serde_json::json!({"qqGroupAt": true}));
+        let expert = remote_im_enqueue_message_internal(input, &state).await.expect("群入站").conversation_id;
+        set_conversation_runtime_state(&state, &expert, MainSessionState::AssistantStreaming).expect("专家忙");
+        let action = qq_group_inspection_action(&state, &group);
+        remote_im_group_reply_inspect(&state, action.clone(), |_, _| Err("合成拒绝".into())).await;
+        assert!(remote_im_contact_processed_cursor(&state, &group.id).expect("游标").is_some());
+        assert!(!lock_remote_im_inspection_schedule_store().next_inspection.contains_key(&action.state_key));
+        assert!(!read_conversation_runtime_snapshot(&state, &expert).expect("专家状态").has_pending_queue);
+        let runtime = lock_remote_im_contact_runtime_states(&state).expect("群状态");
+        assert_eq!(runtime[&group.id].work_state, RemoteImWorkState::Idle);
+        assert!(runtime[&group.id].notice.as_ref().expect("启动失败需提示").text.contains("合成拒绝"));
     }
 
     /// 点名后由巡检把秘书流水里的待回应片段搬成专家会话的 1 条 Guided 事件，

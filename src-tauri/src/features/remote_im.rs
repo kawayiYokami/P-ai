@@ -958,6 +958,8 @@ include!("remote_im/message_routing.rs");
 
 include!("remote_im/secretary_conversation.rs");
 
+include!("remote_im/qq_official/history.rs");
+
 include!("remote_im/inbound_message.rs");
 
 include!("remote_im/contact_commands.rs");

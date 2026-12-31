@@ -18,6 +18,7 @@ mod message_store {
     include!("group_lines.rs");
     include!("verification.rs");
     include!("store.rs");
+    include!("history_page.rs");
     include!("persist.rs");
     include!("migration.rs");
     include!("migration_v4.rs");

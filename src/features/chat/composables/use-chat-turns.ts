@@ -289,14 +289,14 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
     const providerMeta = (message.providerMeta || {}) as Record<string, unknown>;
     const messageMeta = ((providerMeta.message_meta || providerMeta.messageMeta || {}) as Record<string, unknown>);
     const messageKind = String(messageMeta.kind || providerMeta.messageKind || "").trim();
-    if (messageKind === "plan_confirm_continue") {
+    if (messageKind === "plan_confirm_continue" || providerMeta.messageKind === "qq_delegate_result") {
       return [{
         id: message.id,
         rawMessage: message,
         sourceMessageId: message.id,
         isExtraTextBlock: false,
         role: "system",
-        dividerKind: "plan_started",
+        dividerKind: providerMeta.messageKind === "qq_delegate_result" ? undefined : "plan_started",
         isStreaming: false,
         streamSegments: [],
         streamTail: "",

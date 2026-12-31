@@ -566,6 +566,12 @@ fn qq_guided_batch_compatible(
     next: &ChatPendingEvent,
     merge_private: Option<&RemoteImMessageSource>,
 ) -> bool {
+    // QQ 群的远端引导也不能夹带本机提醒，否则整批会被真实来源校验拒绝。
+    if (first.queue_mode == ChatQueueMode::Reminder && qq_queue_sender(next).is_some())
+        || (next.queue_mode == ChatQueueMode::Reminder && qq_queue_sender(first).is_some())
+    {
+        return false;
+    }
     let partition = |event: &ChatPendingEvent| {
         qq_queue_sender(event).is_some_and(|sender| {
             matches!(sender.remote_contact_type.trim(), "guild" | "private")

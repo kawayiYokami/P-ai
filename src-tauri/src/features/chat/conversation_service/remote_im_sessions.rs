@@ -422,7 +422,9 @@ impl ConversationServiceV2 {
         &self,
         state: &AppState,
         contact_id: &str,
+        track: RemoteImMessageTrack,
         requested_block_id: Option<u32>,
+        anchor_message_id: Option<&str>,
     ) -> Result<ConversationBlockPageResult, String> {
         let normalized_contact_id = contact_id.trim();
         if normalized_contact_id.is_empty() {
@@ -434,6 +436,20 @@ impl ConversationServiceV2 {
             .map_err(|err| state_lock_error_with_panic(file!(), line!(), module_path!(), &err))?;
         let runtime_contact = state_service_get_remote_im_contact(state, normalized_contact_id)?
             .ok_or_else(|| format!("未找到远程联系人：{normalized_contact_id}"))?;
+        if track == RemoteImMessageTrack::History {
+            let parent = qq_history_parent(state, &runtime_contact)?;
+            let history_id = remote_im_find_secretary_conversation(state, &parent.id)?;
+            drop(guard);
+            // 读取绝不创建侧会话；尚无流水时为空，不回落到主会话或旧混合消息。
+            let page = match history_id {
+                Some(id) => {
+                    let paths = message_store::message_store_paths(&state.data_path, &id)?;
+                    message_store::chat_store_read_history_page(&paths, requested_block_id, anchor_message_id)?
+                }
+                None => None,
+            };
+            return self.remote_im_display_block_page(state, page, anchor_message_id);
+        }
         let conversation_id = if let Some(conversation_id) = runtime_contact
             .bound_conversation_id
             .as_deref()
@@ -467,9 +483,25 @@ impl ConversationServiceV2 {
         drop(guard);
 
         let store_paths = message_store::message_store_paths(&state.data_path, &conversation_id)?;
-        if let Some(page) =
-            message_store::chat_store_read_block_page(&store_paths, requested_block_id)?
-        {
+        let page = match anchor_message_id {
+            Some(id) => Some(message_store::chat_store_read_anchored_block_page(&store_paths, id)?),
+            None => message_store::chat_store_read_block_page(&store_paths, requested_block_id)?,
+        };
+        self.remote_im_display_block_page(state, page, anchor_message_id)
+    }
+
+    fn remote_im_display_block_page(
+        &self,
+        state: &AppState,
+        page: Option<message_store::MessageStoreBlockPage>,
+        anchor_message_id: Option<&str>,
+    ) -> Result<ConversationBlockPageResult, String> {
+        if let Some(id) = anchor_message_id {
+            if !page.as_ref().is_some_and(|page| page.messages.iter().any(|message| message.id == id)) {
+                return Err("在当前消息记录中找不到这条原文。".into());
+            }
+        }
+        if let Some(page) = page {
             let _ = self.retain_message_store_block_cache_whitelist(state);
             let mut messages = page.messages;
             materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);

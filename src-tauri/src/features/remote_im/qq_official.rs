@@ -1,5 +1,7 @@
 include!("qq_official/core.rs");
 include!("qq_official/scene_settings.rs");
+include!("qq_official/reply_ledger.rs");
+include!("qq_official/reply_dispatch.rs");
 include!("qq_official/api.rs");
 include!("qq_official/bind.rs");
 include!("qq_official/outbound.rs");

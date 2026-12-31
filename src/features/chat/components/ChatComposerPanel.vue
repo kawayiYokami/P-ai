@@ -2205,7 +2205,7 @@ function handleSendChat() {
 }
 
 function handleWindowKeydown(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing || event.repeat) return;
+  if (props.readOnly || event.defaultPrevented || event.isComposing || event.repeat) return;
   // 快捷短语面板的键盘导航挂在窗口上：用鼠标点过某一项、或刚关掉表单让焦点落回 body 之后，
   // 上下键与 Enter 仍要能选，不能只有「焦点恰好在输入框里」才响应。
   // 面板表单里打字时除外——那里的上下键与 Enter 属于编辑内容。

@@ -4137,13 +4137,10 @@ fn migration_v13_qq_channel(
             scenes.group.behavior = behavior;
         }
     }
-    if let Some(db) = db {
-        if let Err(err) = migration_v13_qq_contacts(db, channel_id, &mut scenes) {
-            runtime_log_warn(format!(
-                "[存储] 应用数据迁移 跳过 任务=V13查询QQ联系人 渠道={channel_id} 错误={err}"
-            ));
-        }
-    }
+    // 联系人不可读时保留原渠道文件，避免用不完整的场景覆盖旧配置。
+    let db = db.ok_or("联系人库不可用，保留原 QQ 渠道文件")?;
+    migration_v13_qq_contacts(db, channel_id, &mut scenes)
+        .map_err(|err| format!("查询 QQ 联系人失败：{err}"))?;
     channel["qqScenes"] = serde_json::to_value(scenes).map_err(|err| err.to_string())?;
     if let Some(fields) = channel.as_object_mut() {
         fields.remove("behaviorSettings");
@@ -4212,6 +4209,19 @@ mod qq_scenes_migration_tests {
             .expect("设置合成数据为 V12");
         write_config(&state.config_path, &AppConfig::default()).expect("写沙盒主配置");
         state
+    }
+
+    #[test]
+    fn qq_scenes_unreadable_contacts_preserve_original_channel() {
+        let state = sandbox();
+        let path = state.config_path.with_file_name("remote_contacts").join("robot.json");
+        let raw = r#"{"id":"robot","platform":"qq_official","behaviorSettings":{"responseGuidance":"旧配置"}}"#;
+        fs::write(&path, raw).expect("写入合成渠道");
+        let missing_table = rusqlite::Connection::open_in_memory().expect("空库");
+        for db in [None, Some(&missing_table)] {
+            assert!(migration_v13_qq_channel(&path, db).is_err());
+            assert_eq!(fs::read_to_string(&path).expect("原文件"), raw);
+        }
     }
 
     #[test]

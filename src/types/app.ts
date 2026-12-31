@@ -457,7 +457,9 @@ export type RemoteImChannelConfig = {
 };
 
 export type QqToolAccess = "off" | "read" | "manage";
+export type QqReplyMode = "delegate" | "direct";
 export type QqContactOverride = {
+  replyMode?: QqReplyMode;
   enabled?: boolean;
   agentId?: string;
   responseGuidance?: string;
@@ -477,6 +479,7 @@ type QqSceneBase = {
 };
 export type QqPrivateSettings = QqSceneBase & { mergeMessages: boolean; allowSendFiles: boolean };
 export type QqGroupSettings = QqSceneBase & {
+  replyMode: QqReplyMode;
   activationMode: string;
   activationKeywords: string[];
   responseStrategy: string;
@@ -484,7 +487,7 @@ export type QqGroupSettings = QqSceneBase & {
   allowSendFiles: boolean;
   toolAccess: QqToolAccess;
 };
-export type QqGuildSettings = QqSceneBase & { toolAccess: QqToolAccess };
+export type QqGuildSettings = QqSceneBase & { replyMode: QqReplyMode; toolAccess: QqToolAccess };
 export type QqSceneSettings = {
   private: QqPrivateSettings;
   group: QqGroupSettings;

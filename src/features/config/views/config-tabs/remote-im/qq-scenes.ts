@@ -34,6 +34,7 @@ export function effectiveAccess(limit: QqToolAccess, requested?: QqToolAccess): 
 /** Only copy preferences. No grant, board, binding or workspace can travel with a template. */
 export function copyQqPreferences(scene: QqScene, source: RemoteImContact, settings: QqContactOverride): QqClipboard {
   const patch: QqContactOverride = { agentId: settings.agentId || "", responseGuidance: settings.responseGuidance };
+  if (scene !== "private") patch.replyMode = settings.replyMode;
   if (scene === "group") {
     patch.activationMode = settings.activationMode;
     patch.activationKeywords = settings.activationKeywords?.slice();
@@ -53,6 +54,7 @@ export function applyQqBatch(channelId: string, scene: QqScene, contacts: Remote
   const eligible = new Set(contacts.filter((item) => belongsToScene(item, channelId, scene)).map((item) => item.id));
   if (!ids.length || ids.some((id) => !eligible.has(id))) return false;
   const fields: (keyof QqContactOverride)[] = ["agentId", "responseGuidance", "enabled"];
+  if (scene !== "private") fields.push("replyMode");
   if (scene === "group") fields.push("activationMode", "activationKeywords", "responseStrategy");
   if (scene !== "guild") fields.push("allowSendFiles");
   if (Object.keys(patch).some((key) => !fields.some((field) => field === key))) return false;

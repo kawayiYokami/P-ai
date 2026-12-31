@@ -414,6 +414,15 @@ async fn remote_im_auto_send_assistant_reply_to_source(
     assistant_text: &str,
     assistant_message: Option<&ChatMessage>,
 ) -> Result<Option<(String, Vec<Value>)>, String> {
+    remote_im_auto_send_typed(state, source, assistant_text, assistant_message).await.map_err(|err| err.message)
+}
+
+async fn remote_im_auto_send_typed(
+    state: &AppState,
+    source: &RemoteImActivationSource,
+    assistant_text: &str,
+    assistant_message: Option<&ChatMessage>,
+) -> Result<Option<(String, Vec<Value>)>, RemoteImSdkSendError> {
     let message_text = if let Some(message) = assistant_message {
         message
             .parts
@@ -431,7 +440,7 @@ async fn remote_im_auto_send_assistant_reply_to_source(
         .ok_or_else(|| "自动发送目标渠道不存在或已删除".to_string())?
         .clone();
     if !channel.enabled {
-        return Err("自动发送目标渠道未启用".to_string());
+        return Err("自动发送目标渠道未启用".to_string().into());
     }
     let contact = state_service_find_remote_im_contact_by_identity(
         state,
@@ -457,13 +466,13 @@ async fn remote_im_auto_send_assistant_reply_to_source(
         return Err(format!(
             "联系人“{}”未开启发送",
             remote_im_contact_log_label(&contact)
-        ));
+        ).into());
     }
     if remote_im_contact_is_muted(state, &contact.id)? {
         return Err(format!(
             "联系人“{}”处于闭嘴状态，已拦截外发",
             remote_im_contact_log_label(&contact)
-        ));
+        ).into());
     }
     let outbound_text = message_text.trim().to_string();
     if outbound_text.is_empty() {
@@ -481,7 +490,7 @@ async fn remote_im_auto_send_assistant_reply_to_source(
         }
     }
     // 频道回复直接构造纯文本，不读取表情库，也不把本机文件或图片转成媒体。
-    let content = if qq && contact.remote_contact_type == "guild" {
+    let content = if qq && (contact.remote_contact_type == "guild" || (is_group_contact && assistant_message.is_none())) {
         vec![serde_json::json!({"type": "text", "text": outbound_text})]
     } else if let Some(segments) = assistant_message
         .map(|message| {
@@ -526,7 +535,7 @@ async fn remote_im_auto_send_assistant_reply_to_source(
     } else {
         (channel, contact)
     };
-    let send_result = match remote_im_send_content_payload_for_source(
+    let send_result = match remote_im_send_content_typed(
         state,
         &channel,
         &contact,
@@ -542,7 +551,7 @@ async fn remote_im_auto_send_assistant_reply_to_source(
             // 外发失败不分类：不重试、不降级、不换通道、不写状态，只记一行日志，调度继续。
             runtime_log_warn(format!(
                 "[远程IM] 自动发送 外发失败，只记日志不重试 渠道={} 异常={}",
-                source.channel_id, send_error
+                source.channel_id, send_error.message
             ));
             return Err(send_error);
         }

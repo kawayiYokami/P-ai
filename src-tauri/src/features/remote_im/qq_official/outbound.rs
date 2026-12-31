@@ -164,7 +164,7 @@ async fn qq_official_post_message_body(
     scope: QqOfficialSendScope,
     openid: &str,
     body: &Value,
-) -> Result<String, String> {
+) -> Result<String, RemoteImSdkSendError> {
     let client = qq_official_build_http_client(credentials)?;
     let url = format!(
         "{}{}",
@@ -180,20 +180,17 @@ async fn qq_official_post_message_body(
         .json(body)
         .send()
         .await
-        .map_err(|err| format!("发送消息请求失败: {err}"))?;
+        .map_err(|err| RemoteImSdkSendError::uncertain(format!("发送消息请求失败: {err}")))?;
     let status = response.status();
-    let response_body = response
-        .json::<Value>()
-        .await
-        .map_err(|err| format!("解析发送响应失败: {err}"))?;
-    if !status.is_success() {
-        return Err(format!("发送消息失败: HTTP {status}, body={response_body}"));
+    if status.is_client_error() && status.as_u16() != 408 {
+        return Err(RemoteImSdkSendError::definitely_not_sent(format!("QQ 拒绝发送：HTTP {status}")));
     }
-    Ok(response_body
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string())
+    if !status.is_success() {
+        return Err(RemoteImSdkSendError::uncertain(format!("未确认发送：HTTP {status}")));
+    }
+    let response_body = response.json::<Value>().await
+        .map_err(|err| RemoteImSdkSendError::uncertain(format!("解析发送响应失败: {err}")))?;
+    Ok(response_body.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_owned())
 }
 
 struct QqOfficialReply<'a> {
@@ -228,11 +225,14 @@ impl QqOfficialReply<'_> {
         credentials: &QqOfficialCredentials,
         token: &str,
         mut body: Value,
-    ) -> Result<String, String> {
+    ) -> Result<String, RemoteImSdkSendError> {
         // 多段消息、媒体上传和并发工具都可能跨过窗口；每次 POST 前单独认领序号。
         let slot = qq_official_manager().claim_passive_reply(self).await?;
         qq_official_apply_passive(&mut body, self.scope, Some((&slot.msg_id, slot.next_seq)));
         qq_official_post_message_body(credentials, token, self.scope, self.openid, &body).await
+            .and_then(|id| if id.is_empty() {
+                Err(RemoteImSdkSendError::uncertain("QQ 未返回消息号"))
+            } else { Ok(id) })
     }
 }
 
@@ -499,8 +499,7 @@ async fn qq_official_send_outbound_inner(
                 &access_token,
                 qq_official_build_text_body(scope, &text),
             )
-            .await
-            .map_err(RemoteImSdkSendError::definitely_not_sent);
+            .await;
     }
 
     let mut last_message_id = String::new();
@@ -528,7 +527,6 @@ async fn qq_official_send_outbound_inner(
                             qq_official_build_text_body(scope, &text),
                         )
                         .await
-                        .map_err(RemoteImSdkSendError::definitely_not_sent)
                         .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
                     delivered_any = true;
                 }
@@ -573,7 +571,6 @@ async fn qq_official_send_outbound_inner(
                 last_message_id = reply
                     .send(&credentials, &access_token, body)
                     .await
-                    .map_err(RemoteImSdkSendError::definitely_not_sent)
                     .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
                 delivered_any = true;
             }
@@ -590,7 +587,6 @@ async fn qq_official_send_outbound_inner(
                 qq_official_build_text_body(scope, &text),
             )
             .await
-            .map_err(RemoteImSdkSendError::definitely_not_sent)
             .map_err(|err| err.after_confirmed_partial_delivery(delivered_any))?;
         delivered_any = true;
     }
@@ -646,6 +642,6 @@ async fn qq_official_send_input_notify(
             "input_second": QQ_OFFICIAL_INPUT_NOTIFY_SECONDS,
         },
     });
-    qq_official_post_message_body(&credentials, &access_token, scope, openid, &body).await?;
+    qq_official_post_message_body(&credentials, &access_token, scope, openid, &body).await.map_err(|err| err.message)?;
     Ok(())
 }

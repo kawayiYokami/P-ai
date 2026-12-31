@@ -281,6 +281,20 @@ describe("ChatMessageItem 远程群聊消息的对齐与气泡", () => {
     } as ChatMessageBlock;
   }
 
+  it.each(["group", "guild"])("QQ %s 直接入站显示成员，板块取自消息而非机器人通道", async (contactType) => {
+    const message: ChatMessage = {
+      id: "direct", role: "user", parts: [{ type: "text", text: "@PAI 哪里反馈？" }],
+      providerMeta: {
+        origin: { kind: "remote_im", platform: "qq_official", contact_type: contactType, channel_id: "bot-id", sender_name: "小林" },
+        ...(contactType === "guild" ? { guildId: "guild-id", channelId: "板块A" } : {}),
+      },
+    };
+    const view = await mountItem({ ...remoteTextBlock(contactType, ""), ...projectMessageForDisplay(message), providerMeta: message.providerMeta });
+    expect(view.container.textContent).toContain(contactType === "guild" ? "QQ · #板块A · 小林" : "QQ · 小林");
+    expect(view.container.textContent).not.toContain("bot-id");
+    view.unmount();
+  });
+
   it("群友消息走他人气泡：不套自己的右对齐灰底，显示发送者昵称", async () => {
     const view = await mountItem(remoteTextBlock("group", "花火花火"));
     const shell = view.container.querySelector(".pai-chat-bubble-shell");

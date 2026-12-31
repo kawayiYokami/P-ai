@@ -222,7 +222,8 @@ export function buildChatRenderTimeline(
     // 保留原 blockIndex，避免 canRegenerateBlock 等按下标取块的逻辑错位。
     if (!options?.systemNotificationMode && isSystemNoticeBlock(block)) {
       if (block.isExtraTextBlock) return;
-      const hasBody = !!String(block.text || "").trim()
+      const hasBody = block.providerMeta?.messageKind === "qq_delegate_result"
+        || !!String(block.text || "").trim()
         || (block.images?.length || 0) > 0
         || (block.audios?.length || 0) > 0
         || (block.attachmentFiles?.length || 0) > 0;

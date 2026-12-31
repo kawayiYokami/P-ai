@@ -7,6 +7,7 @@
 //   pdf_text_cache(file_hash PRIMARY KEY, ...)
 //   pdf_image_cache(file_hash PRIMARY KEY, ...)
 //   remote_im_contacts(id TEXT PRIMARY KEY, channel_id, platform, ..., config_json)
+//   qq_reply_tasks(task_id, channel_id, contact_type, contact_id, board_id, platform_message_id, conversation_id)
 //   remote_im_group_members(contact_id, user_id, nickname, card, display_name, updated_at)
 //   remote_im_contact_groups(id, channel_id, name, sort_order, created_at, updated_at)  渠道内联系人自定义分组
 //   remote_im_contact_checkpoints(contact_id TEXT PRIMARY KEY, checkpoint_json)
@@ -96,6 +97,17 @@ fn state_db_open(data_path: &PathBuf) -> Result<rusqlite::Connection, String> {
            config_json TEXT NOT NULL
          );
          CREATE INDEX IF NOT EXISTS idx_remote_im_contacts_channel ON remote_im_contacts(channel_id);
+
+         CREATE TABLE IF NOT EXISTS qq_reply_tasks (
+           task_id TEXT PRIMARY KEY NOT NULL,
+           channel_id TEXT NOT NULL,
+           contact_type TEXT NOT NULL,
+           contact_id TEXT NOT NULL,
+           board_id TEXT NOT NULL,
+           platform_message_id TEXT NOT NULL,
+           conversation_id TEXT NOT NULL,
+           UNIQUE (channel_id, contact_type, contact_id, board_id, platform_message_id)
+         );
 
          CREATE TABLE IF NOT EXISTS remote_im_group_members (
            contact_id TEXT NOT NULL,

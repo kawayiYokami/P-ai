@@ -276,7 +276,7 @@ fn qq_validate_scene_changes(
                 }
                 if kind != "guild" && !item.board_ids.is_empty()
                     || kind == "guild" && item.allow_send_files.is_some()
-                    || kind == "private" && item.tool_access.is_some()
+                    || kind == "private" && (item.tool_access.is_some() || item.reply_mode.is_some())
                     || kind != "group"
                         && (item.activation_mode.is_some()
                             || item.activation_keywords.is_some()

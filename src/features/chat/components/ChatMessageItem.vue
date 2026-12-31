@@ -620,6 +620,7 @@ import AppLoading from "../../shared/components/AppLoading.vue";
 import { downloadChatRemoteMedia, invokeTauri, openTransportWorkspaceFile, readTransportChatImage, writeTransportClipboardImage, writeTransportClipboardText } from "../../../services/tauri-api";
 import type { ChatActivityItem, ChatMessageAudioEntry, ChatMessageBlock, ChatMessageImageEntry } from "../../../types/app";
 import { formatIsoToLocalDateTime } from "../../../utils/time";
+import { qqSourceLabel } from "../composables/use-qq-message-tracks";
 import { textContentSignature } from "../utils/text-signature";
 import { createStatusLabelQueue, type StatusLabelEntry } from "../utils/status-label-queue";
 import { useChatMessageAppearance } from "../../shell/composables/use-chat-message-appearance";
@@ -953,7 +954,12 @@ const remoteImHeaderStatusText = computed(() => (
 
 function messageName(block: ChatMessageBlock): string {
   if (block.remoteImOrigin) {
-    return block.remoteImOrigin.senderName || block.remoteImOrigin.remoteContactName || "IM";
+    const name = block.remoteImOrigin.senderName || block.remoteImOrigin.remoteContactName || "IM";
+    const origin = block.providerMeta?.origin as Record<string, unknown> | undefined;
+    if (origin?.platform === "qq_official" && ["group", "guild"].includes(block.remoteImOrigin.remoteContactType)) {
+      return `QQ · ${qqSourceLabel(block.providerMeta, name)}`;
+    }
+    return name;
   }
   const id = String(block.speakerAgentId || "").trim();
   if (id && props.personaNameMap[id]) return props.personaNameMap[id];

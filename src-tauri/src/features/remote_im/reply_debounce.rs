@@ -447,6 +447,14 @@ async fn remote_im_group_reply_handle_timer(
     state: &AppState,
     action: RemoteImGroupReplyTimerAction,
 ) {
+    remote_im_group_reply_inspect(state, action, qq_start_reply_delegate).await;
+}
+
+async fn remote_im_group_reply_inspect(
+    state: &AppState,
+    action: RemoteImGroupReplyTimerAction,
+    start_delegate: fn(&AppState, ChatPendingEvent) -> Result<(), String>,
+) {
     // 巡检只有一次：闹钟响了，这一项当场消失，没有「下一轮巡检」，下一次由新消息入库重新起。
     // 判断、委托、外发都不属于巡检——期间入库的新消息看到没有闹钟会起新一轮，正确性由游标保证。
     let entry = {
@@ -639,7 +647,9 @@ async fn remote_im_group_reply_handle_timer(
             return;
         }
     };
-    if previous.is_none() {
+    // QQ 的首条入场消息本身就是待答内容。游标读取排除起点，不能先把它标成已处理。
+    // 其他平台沿用原先的入场锚点语义。
+    if previous.is_none() && contact.platform != RemoteImPlatform::QqOfficial {
         match remote_im_advance_contact_cursor(
             state,
             &contact,
@@ -655,14 +665,35 @@ async fn remote_im_group_reply_handle_timer(
             }
         }
     }
-    // 读取起点：游标消息存在就用它；已被压缩/清掉时定位到最新摘要并把游标重置过去。
-    // 读不出来就走「摘要之后 / 会话开头」，不在原地停住。
-    let origin = match remote_im_cursor_read_origin_sequence(
-        state,
-        &contact,
-        &secretary_conversation_id,
-        previous.as_deref(),
-    ) {
+    let origin = if previous.is_none() && contact.platform == RemoteImPlatform::QqOfficial {
+        // QQ 首轮包含入场消息；入场前未触发的流水不属于待答批。
+        let app = state.clone();
+        let history_id = secretary_conversation_id.clone();
+        let anchor = entry.anchor_message_id.clone();
+        // 查询秘书库中的锚点序号要访问 SQLite，读取范围不含起点。
+        let origin = tokio::task::spawn_blocking(move || {
+            let paths = message_store::message_store_paths(&app.data_path, &history_id)?;
+            message_store::chat_store_read_message_sequence(&paths, &anchor)
+        })
+        .await
+        .unwrap_or_else(|err| Err(format!("读取 QQ 群巡检起点失败：{err}")));
+        match origin {
+            Ok(None) => {
+                // 原文已被清理，不能用旧触发号激活其他流水，也不能无限重排失效锚点。
+                remote_im_finish_inspection(state, Some(&contact), &contact.id, "QQ 群入场消息已不存在");
+                return;
+            }
+            other => other.map(|seq| seq.map(|n| n as i64 - 1)),
+        }
+    } else {
+        remote_im_cursor_read_origin_sequence(
+            state,
+            &contact,
+            &secretary_conversation_id,
+            previous.as_deref(),
+        )
+    };
+    let origin = match origin {
         Ok(value) => value,
         Err(err) => {
             remote_im_finish_inspection(
@@ -792,7 +823,7 @@ async fn remote_im_group_reply_handle_timer(
     };
     // 判断结果不决定巡检是否继续：这一轮在推进游标、交付判断之后已经结束。
     let mut handed_off = true;
-    match process_remote_im_reply_debounce(state, ready).await {
+    match process_remote_im_reply_debounce(state, ready, start_delegate).await {
         Ok(_) => {}
         Err(err) => {
             handed_off = false;
@@ -872,9 +903,10 @@ fn observe_remote_im_persisted_event(
                 schedule = Some((kind, message.id.clone(), reference));
             }
             Some(current) => {
-                // 同群合批只更新真实入站来源，不改变巡检起点或排期。秘书搬运的
-                // 流水不一定只有一条，不能拿第一条旧消息去回应本次点名。
-                if contact.platform == RemoteImPlatform::QqOfficial {
+                // 点名批只更新到新的点名，普通跟话不能夺走触发消息号。
+                if contact.platform == RemoteImPlatform::QqOfficial
+                    && (hits_mention || current.kind == RemoteImGroupReplyTimerKind::NonMention)
+                {
                     current.event.sender_info = reference.sender_info;
                 }
                 if hits_mention && current.kind == RemoteImGroupReplyTimerKind::NonMention {

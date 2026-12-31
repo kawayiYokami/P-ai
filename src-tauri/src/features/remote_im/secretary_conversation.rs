@@ -87,7 +87,7 @@ fn remote_im_find_secretary_conversation(
         };
         if child.conversation_kind.trim() == CONVERSATION_KIND_SIDE_CHAT
             && child.team.membership.is_none()
-            && child.status.trim() != "archived"
+            && conversation_service_v2().conversation_meta_is_unarchived_meta_view(&child)
             && child.parent_conversation_id.as_deref().map(str::trim)
                 == Some(expert_conversation_id)
         {
@@ -97,10 +97,9 @@ fn remote_im_find_secretary_conversation(
     Ok(None)
 }
 
-/// 取联系人的秘书会话；没有就建一个。
+/// 取远程联系人的只读流水仓；没有就建一个。群聊用于秘书巡检，频道只存历史。
 ///
-/// 挂接与创建都走既有的追问会话实现（`side_chat_*`），只把标题固定成「秘书 · 联系人」，
-/// 免得自动标题在只读仓库上跑起来。
+/// 挂接与创建都走既有的追问会话实现（`side_chat_*`），固定标题避免触发自动标题。
 pub(crate) fn remote_im_resolve_or_create_secretary_conversation(
     state: &AppState,
     expert_conversation_id: &str,
@@ -129,7 +128,14 @@ pub(crate) fn remote_im_resolve_or_create_secretary_conversation(
         ));
     }
     let mut secretary = side_chat_build_record(state, expert_conversation_id, &expert, false)?;
-    secretary.title = format!("秘书 · {}", remote_im_contact_display_name(contact));
+    let label = if contact.platform == RemoteImPlatform::QqOfficial
+        && contact.remote_contact_type == "guild"
+    {
+        "历史消息"
+    } else {
+        "秘书"
+    };
+    secretary.title = format!("{label} · {}", remote_im_contact_display_name(contact));
     secretary.updated_at = now_iso();
     let secretary_id = secretary.id.clone();
     side_chat_persist_record(state, expert_conversation_id, &secretary)?;
@@ -286,10 +292,9 @@ async fn remote_im_writeback_group_intermediate_to_secretary(
     source: &RemoteImActivationSource,
     assistant_text: &str,
 ) {
-    if !source
-        .remote_contact_type
-        .trim()
-        .eq_ignore_ascii_case("group")
+    // QQ 群只在发送确认后由 qq_append_sent_history 写入，不提前镜像正文。
+    if source.platform == RemoteImPlatform::QqOfficial
+        || !source.remote_contact_type.trim().eq_ignore_ascii_case("group")
     {
         return;
     }
@@ -347,10 +352,9 @@ async fn remote_im_writeback_group_files_to_secretary(
     contact: &RemoteImContact,
     file_paths: &[String],
 ) {
-    if !contact
-        .remote_contact_type
-        .trim()
-        .eq_ignore_ascii_case("group")
+    // QQ 文件也由统一发送确认路径记录，避免重复写入本地文件引用。
+    if contact.platform == RemoteImPlatform::QqOfficial
+        || !contact.remote_contact_type.trim().eq_ignore_ascii_case("group")
         || file_paths.is_empty()
     {
         return;

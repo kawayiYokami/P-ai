@@ -172,7 +172,14 @@
           </div>
         </div>
 
-        <div class="relative flex min-h-0 flex-1 overflow-hidden">
+        <PaiQqMessageTracks
+          v-if="qqHistoryContactId" v-model:anchor="qqHistoryAnchor"
+          :contact-id="qqHistoryContactId" :guild="qqLocalGuild"
+          :class="qqHistoryOpen ? 'flex-1' : 'shrink-0'"
+          :style="mobileView ? { paddingTop: 'calc(env(safe-area-inset-top) + 2.75rem)' } : undefined"
+        />
+        <!-- 历史不替换主管理会话的数据源，保留虚拟列表、流式状态和输入草稿。 -->
+        <div v-show="!qqHistoryOpen" class="relative flex min-h-0 flex-1 overflow-hidden">
           <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" @mouseenter="chatScrollbarRef?.reveal()" @mouseleave="chatScrollbarRef?.hide()">
           <div
             ref="scrollContainer"
@@ -198,7 +205,7 @@
             ref="chatContentRoot"
             class="flex min-w-0 shrink-0 flex-col"
             :class="mobileView ? 'pb-3' : 'py-3'"
-            :style="mobileView ? { paddingTop: 'calc(max(0.5rem, env(safe-area-inset-top)) + 4.5rem)' } : undefined"
+            :style="mobileView && !qqHistoryContactId ? { paddingTop: 'calc(max(0.5rem, env(safe-area-inset-top)) + 4.5rem)' } : undefined"
           >
           <DraftRecipientCard
             class="h-draft-stage"
@@ -283,6 +290,11 @@
                         <span class="truncate">{{ item.chapter.title }}</span>
                       </span>
                     </div>
+                    <PaiQqDelegateResult
+                      v-else-if="item.kind === 'system_notice' && item.block.providerMeta?.messageKind === 'qq_delegate_result'"
+                      :block="item.block" :can-locate="!!qqHistoryContactId"
+                      @locate="qqHistoryAnchor = $event"
+                    />
                     <ChatSystemNoticeItem
                       v-else-if="item.kind === 'system_notice'"
                       :notice-id="item.renderId"
@@ -353,6 +365,7 @@
              不再各自绝对定位抢层或互相测高让位。悬浮操作区与输入区各自隔离成层叠上下文，
              靠文档顺序定先后（输入区在后），操作区内部的高 z-index 弹层不会泄漏出来盖住输入区。 -->
         <div
+          v-show="!qqHistoryOpen"
           data-chat-bottom-stack="true"
           class="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col"
         >
@@ -832,7 +845,7 @@
             :current-theme="currentTheme"
             :show-conversation-actions="showConversationActions"
             :show-attach-action="props.showAttachAction"
-            :read-only="Boolean(props.readOnly)"
+            :read-only="Boolean(props.readOnly) || qqHistoryOpen"
             @update:chat-input="forwardUpdateChatInput" @add-mention="forwardAddMention"
             @remove-mention="forwardRemoveMention" @remove-clipboard-image="forwardRemoveClipboardImage"
             @preview-attachment-image="openComposerAttachmentImagePreview"
@@ -1352,6 +1365,9 @@ import {
 import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ChatMessageBlock, ChatPersonaPresenceChip, ChatTodoItem, ConversationDelegateStatusSummary, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, RemoteImContactConversationOption, ShellWorkMode, ShellWorkspace } from "../../../types/app";
 import ChatMessageItem from "../components/ChatMessageItem.vue";
 import ChatSystemNoticeItem from "../components/ChatSystemNoticeItem.vue";
+import PaiQqMessageTracks from "../components/PaiQqMessageTracks.vue";
+import PaiQqDelegateResult from "../components/PaiQqDelegateResult.vue";
+import { useQqMessageTracks } from "../composables/use-qq-message-tracks";
 import ChatQuestionPanel from "../components/ChatQuestionPanel.vue";
 import ChatBranchGuardDialog from "../components/dialogs/ChatBranchGuardDialog.vue";
 import type { BranchGuardCheck } from "../composables/use-chat-branch-guard";
@@ -1698,6 +1714,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 function handleWrapUpAction(payload: { text: string }) {
+  if (qqSendBlocked.value) return;
   const text = String(payload?.text || "").trim();
   if (!text) return;
   emit("sendChat", { text });
@@ -2169,7 +2186,7 @@ function handleConversationQuestionSubmit(
   supplement?: string,
 ) {
   const conversationId = String(props.activeConversationId || "").trim();
-  if (!conversationId || conversationQuestionSubmitting.value) return;
+  if (qqSendBlocked.value || !conversationId || conversationQuestionSubmitting.value) return;
   const payload = buildConversationQuestionAnswerPayload(answers);
   if (payload.length === 0) return;
   // 正文在前端拼好、消息立刻发出：不排在后端写操作的往返之后。
@@ -2268,12 +2285,8 @@ const activeConversationIsSystemNotification = computed(() =>
 const activeConversationIsRemoteContact = computed(() =>
   activeConversationSummary.value?.kind === 'remote_im_contact',
 );
-const activeQqContact = computed(() => {
-  const item = activeConversationSummary.value;
-  return item?.kind === "remote_im_contact" && item.remotePlatform === "qq_official" ? item : null;
-});
-const qqLocalGuild = computed(() => activeQqContact.value?.remoteContactType === "guild");
-const qqRemoteOnly = computed(() => !!activeQqContact.value && !qqLocalGuild.value);
+const { qqLocalGuild, qqRemoteOnly, qqHistoryContactId, qqHistoryAnchor, qqHistoryOpen, qqSendBlocked } =
+  useQqMessageTracks(activeConversationSummary);
 
 // ==================== 会话草稿：历史区人格选择卡 ====================
 
@@ -5391,11 +5404,21 @@ async function openActiveConversationInBrowser() {
 /** 分支确认弹窗：非空表示这一次发送被拦住，等用户选「继续对话」或「不发送」 */
 const branchGuardPrompt = ref<{ repoBranch: string; recordedBranch: string } | null>(null);
 
+// 切换到历史页时，取消仍在等待分支检查或确认的本机发送，不消费草稿。
+let sendScope = 0;
+watch([qqSendBlocked, () => props.activeConversationId], () => {
+  sendScope++;
+  branchGuardPrompt.value = null;
+}, { flush: "sync" });
+
 async function handleSendChat() {
+  if (qqSendBlocked.value) return;
+  const scope = sendScope;
   // 发送前主动回读工作目录分支：不一致就拦住这一次发送，先让用户确认
   const check: BranchGuardCheck = props.checkBranchBeforeSend
     ? await props.checkBranchBeforeSend()
     : { kind: "ok" };
+  if (scope !== sendScope || qqSendBlocked.value) return;
   if (check.kind === "prompt") {
     branchGuardPrompt.value = { repoBranch: check.repoBranch, recordedBranch: check.recordedBranch };
     return;
@@ -5405,6 +5428,7 @@ async function handleSendChat() {
 
 /** 「继续对话」：先复写会话记录，再照常发送 */
 function handleBranchGuardConfirm() {
+  if (!branchGuardPrompt.value || qqSendBlocked.value) return;
   branchGuardPrompt.value = null;
   props.acceptBranchGuardPrompt?.();
   performSendChat();

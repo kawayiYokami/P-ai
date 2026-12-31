@@ -3700,8 +3700,30 @@ fn chat_metadata_store_block_page(
     paths: &MessageStorePaths,
     requested_block_id: Option<u32>,
 ) -> Result<MessageStoreBlockPage, String> {
+    chat_metadata_store_block_page_for_selection(paths, requested_block_id, None)
+}
+
+/// 定位与读块共用一次发布快照，避免压缩/重建期间跳到别的块。
+pub(super) fn chat_store_read_anchored_block_page(
+    paths: &MessageStorePaths,
+    message_id: &str,
+) -> Result<MessageStoreBlockPage, String> {
+    chat_metadata_store_block_page_for_selection(paths, None, Some(message_id))
+}
+
+fn chat_metadata_store_block_page_for_selection(
+    paths: &MessageStorePaths,
+    requested_block_id: Option<u32>,
+    anchor_message_id: Option<&str>,
+) -> Result<MessageStoreBlockPage, String> {
     chat_metadata_store_with_read_snapshot(paths, || {
     let conn = chat_metadata_store_open(&paths.data_path)?;
+    let requested_block_id = match anchor_message_id {
+        Some(id) => Some(chat_metadata_store_read_locator_by_id_with_conn(&conn, paths, id)?
+            .and_then(|locator| locator.item.block_id)
+            .ok_or("在当前会话中找不到这条原文。")?),
+        None => requested_block_id,
+    };
     let mut statement = conn.prepare(
         "SELECT block_id, message_count FROM conversation_blocks WHERE conversation_id=?1 ORDER BY block_id ASC",
     ).map_err(|err| format!("准备读取 SQLite block 页面失败: {err}"))?;

@@ -11,6 +11,16 @@ const items = [contact("dm", "private"), contact("g", "group"), contact("s", "gu
 const robot = (id: string) => ({ id, platform: "qq_official", qqScenes: createQqSceneSettings() } as RemoteImChannelConfig);
 
 describe("QQ 独立接管设置", () => {
+  it("群与频道默认委托，复制直接模式和恢复跟随均不改变私聊", () => {
+    const draft = createQqSceneSettings();
+    expect([draft.group.replyMode, draft.guild.replyMode]).toEqual(["delegate", "delegate"]);
+    const direct = copyQqPreferences("guild", items[2], { replyMode: "direct" });
+    expect(applyQqBatch("a", "guild", items, ["t"], draft, direct.patch)).toBe(true);
+    expect(draft.guild.contacts.t.replyMode).toBe("direct");
+    expect(applyQqBatch("a", "guild", items, ["t"], draft, { replyMode: undefined })).toBe(true);
+    expect(draft.guild.contacts.t).not.toHaveProperty("replyMode");
+    expect(applyQqBatch("a", "private", items, ["dm"], draft, direct.patch)).toBe(false);
+  });
   it("按真实类型和本地机器人区分联系人，不把子频道或未知类型当成私聊", () => {
     expect(items.filter((item) => belongsToScene(item, "a", "guild")).map((item) => item.id)).toEqual(["s", "t"]);
     expect(belongsToScene(contact("board", "channel"), "a", "private")).toBe(false);

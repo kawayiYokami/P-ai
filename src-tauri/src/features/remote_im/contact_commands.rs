@@ -1984,12 +1984,24 @@ async fn remote_im_get_contact_conversation_messages(
     .map_err(|err| format!("读取远程 IM 联系人会话消息任务异常：{err}"))?
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum RemoteImMessageTrack {
+    #[default]
+    Conversation,
+    History,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RemoteImContactConversationBlockPageInput {
     contact_id: String,
     #[serde(default)]
     block_id: Option<u32>,
+    #[serde(default)]
+    track: RemoteImMessageTrack,
+    #[serde(default)]
+    anchor_message_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2045,7 +2057,9 @@ fn remote_im_get_contact_conversation_block_page_inner(
     let page = conversation_service_v2().get_remote_im_contact_conversation_block_page(
         state,
         contact_id,
+        input.track,
         input.block_id,
+        input.anchor_message_id.as_deref().map(str::trim).filter(|id| !id.is_empty()),
     )?;
     runtime_log_debug(format!(
         "[远程IM] 联系人会话块分页完成 选中块={} 消息数量={} 耗时={}ms",
@@ -2396,8 +2410,14 @@ async fn remote_im_enqueue_message_direct(
             contact_id: String::new(),
         });
     }
+    let dedup_channel = if channel.platform == RemoteImPlatform::QqOfficial {
+        format!("{:?}", (input.channel_id.trim(), input.remote_contact_type.trim(),
+            input.remote_contact_id.trim(), qq_input_board(&input)))
+    } else {
+        input.channel_id.trim().to_owned()
+    };
     if remote_im_remember_inbound_platform_message_id(
-        input.channel_id.trim(),
+        &dedup_channel,
         input.platform_message_id.as_deref(),
     )? {
         runtime_log_info(format!(
@@ -2719,6 +2739,28 @@ async fn remote_im_enqueue_message_direct(
         session_info,
         sender_info,
     );
+    let event = if guild_inbound {
+        let app = state.clone();
+        let mode = qq_reply_mode(&channel, &contact_for_log);
+        // 绑定复验与持久化去重访问 SQLite，不能阻塞网关线程。
+        let (event, claim) = tokio::task::spawn_blocking(move || {
+            let claim = qq_claim_reply_event(&app, &event)?;
+            Ok::<_, String>((event, claim))
+        }).await.map_err(|err| err.to_string())??;
+        let Some((source, task_id)) = claim else {
+            return Ok(RemoteImEnqueueResult { event_id, conversation_id, activate_assistant: false, contact_id });
+        };
+        qq_store_claimed_guild_history(state, &event, &source, || {
+            qq_append_guild_history(state, &contact_for_log, &event.messages[0])
+        }).await?;
+        if mode == QqReplyMode::Delegate {
+            qq_spawn_reply_delegate(state, event, source, task_id);
+            return Ok(RemoteImEnqueueResult { event_id, conversation_id, activate_assistant: false, contact_id });
+        }
+        event
+    } else {
+        event
+    };
     let ingress = ingress_chat_event(state, event)?;
     remote_im_append_contact_log(
         &contact_for_log,

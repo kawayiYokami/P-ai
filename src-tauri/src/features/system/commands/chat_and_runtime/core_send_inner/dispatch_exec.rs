@@ -423,11 +423,7 @@ fn qq_guild_round_prompt(
             {
                 return Err("无法确认本轮 QQ 频道消息的来源。".to_string());
             }
-            let text = message.parts.iter().filter_map(|part| match part {
-                MessagePart::Text { text, .. } if !text.trim().is_empty() => Some(text.as_str()),
-                _ => None,
-            }).collect::<Vec<_>>().join("\n");
-            if !text.is_empty() {
+            if let Some(text) = qq_public_message_text(message) {
                 lines.push(format!("{}：{text}", sender.sender_name));
                 last_message_id = Some(message_id);
             }

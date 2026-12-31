@@ -122,6 +122,7 @@ PRAGMA：busy_timeout=10000、WAL、synchronous=NORMAL、foreign_keys=ON（`stat
 | `pdf_text_cache` | `file_hash` PK, `file_path`, `file_name`, `extracted_text`, `total_pages`, `extracted_pages`, `is_truncated`, `conversation_ids`, `created_at`, `updated_at` | PDF 文本缓存 |
 | `pdf_image_cache` | `file_hash` PK, `file_path`, `file_name`, `total_pages`, `rendered_pages`, `dpi`, `images_json`, `conversation_ids`, `created_at`, `updated_at` | PDF 渲染缓存 |
 | `remote_im_contacts` | `id` PK, `channel_id`, `platform`, `remote_contact_type`, `remote_contact_id`, `config_json` | 远程 IM 联系人 |
+| `qq_reply_tasks` | `task_id` PK, `channel_id`, `contact_type`, `contact_id`, `board_id`, `platform_message_id`, `conversation_id` | QQ 应答认领；渠道、类型、对象、板块（群聊为空串）、平台消息号联合唯一。会话 ID 仅用于核对原绑定，问答不在此表保存。 |
 | `remote_im_group_members` | `contact_id`, `user_id`, `nickname`, `card`, `display_name`, `updated_at` | PK(contact_id, user_id) |
 | `remote_im_contact_groups` | `id` PK, `channel_id`, `name`, `sort_order`, `created_at`, `updated_at` | 渠道内联系人自定义分组 |
 | `remote_im_contact_checkpoints` | `contact_id` PK, `checkpoint_json` | 联系人断点 |

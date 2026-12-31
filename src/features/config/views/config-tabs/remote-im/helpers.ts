@@ -107,10 +107,10 @@ export function createQqSceneSettings(): QqSceneSettings {
   return {
     private: { ...base(), mergeMessages: true, allowSendFiles: true },
     group: {
-      ...base(), activationMode: "mention", activationKeywords: [], responseStrategy: "smart_judge",
+      ...base(), replyMode: "delegate", activationMode: "mention", activationKeywords: [], responseStrategy: "smart_judge",
       behavior: cloneChannelBehaviorSettings(), allowSendFiles: true, toolAccess: "read",
     },
-    guild: { ...base(), toolAccess: "read" },
+    guild: { ...base(), replyMode: "delegate", toolAccess: "read" },
   };
 }
 

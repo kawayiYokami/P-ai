@@ -84,6 +84,9 @@
               <textarea class="textarea textarea-sm w-full" data-qq="guidance" rows="2" :value="selected ? override.responseGuidance : defaults.responseGuidance"
                 :placeholder="selected ? defaults.responseGuidance || t('config.remoteIm.qq.follow') : t(`config.remoteIm.qq.${scene}Example`)" @input="setGuidance" />
             </label>
+            <ConfigRowField v-if="scene !== 'private'" stacked :label="t('config.remoteIm.qq.replyMode')" :hint="t('config.remoteIm.qq.replyHint')">
+              <PaiSelect data-qq="reply-mode" size="sm" :options="replyOptions" :model-value="selected ? override.replyMode || '' : defaultReply" @update:model-value="setReply" />
+            </ConfigRowField>
             <template v-if="scene === 'private'">
               <ConfigRowField v-if="!selected" :label="t('config.remoteIm.qq.merge')">
                 <input v-model="draft.private.mergeMessages" class="toggle toggle-sm" type="checkbox" :aria-label="t('config.remoteIm.qq.merge')" />
@@ -179,6 +182,17 @@ const batchOptions = computed(() => [
   ...(props.scene === "guild" ? [] : [{ value: "filesOn", label: t("config.remoteIm.allowSendFiles") }, { value: "filesOff", label: t("config.remoteIm.qq.noFiles") }]),
 ]);
 const levels: QqToolAccess[] = ["off", "read", "manage"];
+const defaultReply = computed(() => props.scene !== "private" && props.draft[props.scene].replyMode === "direct" ? "direct" : "delegate");
+const replyOptions = computed(() => [
+  ...(selected.value ? [{ value: "", label: t("config.remoteIm.qq.inherit", { name: t(`config.remoteIm.qq.${defaultReply.value}`) }) }] : []),
+  ...["delegate", "direct"].map(value => ({ value, label: t(`config.remoteIm.qq.${value}`) })),
+]);
+function setReply(value: string | number) {
+  if (props.scene === "private") return;
+  const replyMode = value === "direct" ? "direct" : "delegate";
+  if (selected.value) patch({ replyMode: value === "" ? undefined : replyMode });
+  else props.draft[props.scene].replyMode = replyMode;
+}
 const limit = computed(() => props.scene !== "private" ? props.draft[props.scene].toolAccess : "off");
 const toolOptions = computed(() => levels.map((value) => ({ value, label: t(`config.remoteIm.qq.${value}`),
   disabled: !!selected.value && levels.indexOf(value) > levels.indexOf(limit.value) })));
@@ -238,6 +252,7 @@ function paste() {
 }
 function followPatch(): QqContactOverride {
   const values: QqContactOverride = { agentId: "", responseGuidance: undefined };
+  if (props.scene !== "private") values.replyMode = undefined;
   if (props.scene === "group") Object.assign(values, { activationMode: undefined, activationKeywords: undefined, responseStrategy: undefined });
   return values;
 }

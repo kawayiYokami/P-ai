@@ -10286,6 +10286,21 @@
     }
 
     #[test]
+    fn qq_guild_attachment_only_preserves_source_without_exposing_paths() {
+        let mut attachment = qq_board_test_event("11", "");
+        attachment.messages[0].parts = vec![MessagePart::Attachment {
+            path: "hidden/private.pdf".into(), name: "private.pdf".into(), mime: "application/pdf".into(),
+        }];
+        for events in [vec![attachment.clone()], vec![qq_board_test_event("11", "先前问题"), attachment]] {
+            let sources = collect_remote_im_sources_matching(&events, &[true, true], |_| true);
+            let prompt = qq_guild_round_prompt("qq-board-test", &events, &sources).expect("正确来源").expect("远端轮");
+            assert!(prompt.latest_user_text.ends_with("成员：[仅收到附件，未读取附件内容]"));
+            assert_eq!(prompt.latest_user_text.contains("先前问题"), events.len() == 2);
+            assert!(!format!("{prompt:?}").contains("private.pdf"));
+        }
+    }
+
+    #[test]
     fn qq_guild_model_input_rejects_wrong_or_missing_sources_and_skips_inactive_events() {
         let id = "qq-board-test";
         let mut hidden = qq_board_test_event("11", "未授权");

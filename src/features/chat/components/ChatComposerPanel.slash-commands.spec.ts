@@ -117,6 +117,32 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+describe("管理输入临时只读", () => {
+  it("频道切到历史不消费草稿，返回会话后才可发送", async () => {
+    const onSendChat = vi.fn();
+    const options = reactive({ readOnly: false, onSendChat });
+    const panel = mountComposer(options);
+    try {
+      await typeInto(panel, "只给负责人的草稿");
+      const textarea = panel.textarea();
+      const enter = () => textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      options.readOnly = true;
+      await nextTick();
+      expect(textarea.disabled).toBe(true);
+      enter();
+      expect(onSendChat).not.toHaveBeenCalled();
+      options.readOnly = false;
+      await nextTick();
+      expect(panel.textarea()).toBe(textarea);
+      expect(textarea.value).toBe("只给负责人的草稿");
+      enter();
+      expect(onSendChat).toHaveBeenCalledTimes(1);
+    } finally {
+      panel.unmount();
+    }
+  });
+});
+
 describe("输入框斜杠指令", () => {
   it("打一个斜杠弹出菜单，内置 8 项都在，并向上层要一次 skill 清单", async () => {
     const panel = mountComposer();

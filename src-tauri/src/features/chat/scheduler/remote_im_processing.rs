@@ -171,6 +171,7 @@ async fn process_persisted_remote_im_events_individually_now(
     scheduler_agents: &[AgentProfile],
     must_reply_override: bool,
     reply_length_constraint: Option<RemoteImReplyLengthConstraint>,
+    start_delegate: fn(&AppState, ChatPendingEvent) -> Result<(), String>,
 ) -> Result<RemoteImReplyDispatchOutcome, String> {
     let mut outcome = RemoteImReplyDispatchOutcome::NoReply;
     for (event, should_consult_secretary) in events.iter().zip(event_activate_flags.iter().copied()) {
@@ -324,21 +325,7 @@ async fn process_persisted_remote_im_events_individually_now(
             continue;
         }
 
-        // 巡检决定回应后，将待回应片段封装为 Guided 引导消息一次性搬运给专家会话；
-        // 未触发回应的流水留在秘书仓，不扰动专家会话上下文前缀以保持缓存命中稳定。
-        let patience_seconds = remote_im_channel_behavior_settings_for_contact(state, &contact)
-            .patience_seconds;
-        if let Err(err) = remote_im_mark_contact_present_and_schedule(
-            state,
-            &contact.id,
-            patience_seconds,
-            "巡检决定搬运待回应片段到专家会话",
-        ) {
-            runtime_log_warn(format!(
-                "[聊天] 在场状态或计时刷新降级 联系人={} 原因={}",
-                remote_im_contact_log_label(&contact), err
-            ));
-        }
+        // QQ 两条路径都要保留 Guided 身份供激活校验；只有直接模式会把事件放进专家队列。
         let guided_runtime_context = reply_length_constraint.map(|constraint| {
             let mut context = runtime_context_new("remote_im", "guided_queue");
             context.remote_im_reply_length_constraint = Some(constraint);
@@ -361,6 +348,47 @@ async fn process_persisted_remote_im_events_individually_now(
             runtime_context: guided_runtime_context,
             sender_info: Some(sender.clone()),
         };
+        let mode = if contact.platform == RemoteImPlatform::QqOfficial {
+            let mut trigger = source;
+            trigger.qq_conversation_id = Some(conversation_id.to_owned());
+            qq_reply_trigger(&guided_event, &trigger)?;
+            let config = state_read_config_cached(state)?;
+            let channel = remote_im_channel_by_id(&config, &contact.channel_id)
+                .ok_or("QQ 官方机器人不存在")?;
+            if !qq_contact_enabled(channel, &contact)
+                || contact.bound_conversation_id.as_deref() != Some(conversation_id)
+            {
+                return Err("QQ 群已停用或绑定已变更，未发起应答".into());
+            }
+            qq_reply_mode(channel, &contact)
+        } else {
+            QqReplyMode::Direct
+        };
+        match mode {
+            QqReplyMode::Delegate => {
+                // 同步认领会访问 SQLite。委托失败只报错，不能转投专家会话或重排巡检。
+                let worker = state.clone();
+                tokio::task::spawn_blocking(move || start_delegate(&worker, guided_event))
+                    .await
+                    .map_err(|err| format!("启动 QQ 群应答委托失败：{err}"))??;
+                outcome = RemoteImReplyDispatchOutcome::DispatchStarted;
+                remote_im_refresh_group_reply_presence(state, &contact, "群应答已交给委托");
+                continue;
+            }
+            QqReplyMode::Direct => {
+                if contact.platform == RemoteImPlatform::QqOfficial {
+                    // 与委托共用持久化认领，避免切换方式后重复应答。SQLite 放到阻塞池。
+                    let worker = state.clone();
+                    let event = guided_event.clone();
+                    let claimed = tokio::task::spawn_blocking(move || qq_claim_reply_event(&worker, &event))
+                        .await.map_err(|err| err.to_string())??;
+                    if claimed.is_none() {
+                        continue;
+                    }
+                }
+                remote_im_refresh_group_reply_presence(state, &contact, "巡检决定搬运待回应片段到专家会话");
+            }
+        }
         match ingress_chat_event(state, guided_event) {
             Ok(ChatEventIngress::Queued { .. }) => {
                 trigger_guided_queue_processing(state, conversation_id);
@@ -387,6 +415,16 @@ async fn process_persisted_remote_im_events_individually_now(
         }
     }
     Ok(outcome)
+}
+
+fn remote_im_refresh_group_reply_presence(state: &AppState, contact: &RemoteImContact, reason: &str) {
+    let patience_seconds = remote_im_channel_behavior_settings_for_contact(state, contact).patience_seconds;
+    if let Err(err) = remote_im_mark_contact_present_and_schedule(state, &contact.id, patience_seconds, reason) {
+        runtime_log_warn(format!(
+            "[聊天] 在场状态或计时刷新降级 联系人={} 原因={}",
+            remote_im_contact_log_label(contact), err
+        ));
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -473,6 +511,7 @@ async fn process_persisted_remote_im_events_individually(
 async fn process_remote_im_reply_debounce(
     state: &AppState,
     entry: RemoteImReplyDebounceReady,
+    start_delegate: fn(&AppState, ChatPendingEvent) -> Result<(), String>,
 ) -> Result<RemoteImReplyDispatchOutcome, String> {
     let sender = entry
         .event
@@ -530,6 +569,7 @@ async fn process_remote_im_reply_debounce(
         &agents,
         entry.path == RemoteImReplyInspectionPath::Mention,
         reply_length_constraint,
+        start_delegate,
     )
     .await
 }

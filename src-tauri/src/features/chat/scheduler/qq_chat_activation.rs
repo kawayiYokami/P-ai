@@ -69,6 +69,14 @@ fn qq_check_chat_ingress(state: &AppState, event: &ChatPendingEvent) -> Result<(
     let Some(contact) = qq_chat_binding(state, &event.conversation_id)? else {
         return Ok(());
     };
+    // 本机系统留痕不授权启动模型，也不携带远程回复目标。
+    if matches!(event.source, ChatEventSource::System)
+        && event.queue_mode == ChatQueueMode::Reminder
+        && !event.activate_assistant
+        && event.sender_info.is_none()
+    {
+        return Ok(());
+    }
     if qq_is_user_input(event) {
         return qq_check_guild_input(state, &contact);
     }
@@ -217,6 +225,25 @@ mod qq_chat_activation_tests {
 
     fn sources(event: &ChatPendingEvent) -> Vec<RemoteImActivationSource> {
         collect_remote_im_sources_matching(std::slice::from_ref(event), &[true], |_| true)
+    }
+
+    #[test]
+    fn qq_local_reminder_is_separate_and_cannot_activate() {
+        for scene in ["private", "group", "guild"] {
+            let (state, _, remote) = fixture(scene);
+            let mut note = remote.clone();
+            note.source = ChatEventSource::System;
+            note.queue_mode = ChatQueueMode::Reminder;
+            note.activate_assistant = false;
+            note.sender_info = None;
+            note.messages[0].role = "system".into();
+            assert!(qq_check_chat_ingress(&state, &note).is_ok());
+            assert!(!qq_guided_batch_compatible(&note, &remote, None));
+            assert!(!qq_guided_batch_compatible(&remote, &note, None));
+            assert!(qq_check_activation(&state, ID, std::slice::from_ref(&note), &[]).is_err());
+            note.activate_assistant = true;
+            assert!(qq_check_chat_ingress(&state, &note).is_err());
+        }
     }
 
     #[test]

@@ -12,6 +12,15 @@ struct RemoteImSdkSendError {
     message: String,
 }
 
+// SDK 调用前的本地校验只返回文本错误；传输开始后须显式保留送达类别。
+impl From<String> for RemoteImSdkSendError {
+    fn from(error: String) -> Self { Self::definitely_not_sent(error) }
+}
+
+impl From<&str> for RemoteImSdkSendError {
+    fn from(error: &str) -> Self { Self::definitely_not_sent(error) }
+}
+
 impl RemoteImSdkSendError {
     fn definitely_not_sent(message: impl Into<String>) -> Self {
         Self {
